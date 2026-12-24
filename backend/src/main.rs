@@ -7,8 +7,10 @@ mod database;
 mod error;
 mod launcher;
 mod middleware;
+mod roles;
 mod routes;
 mod state;
+mod stock;
 
 use std::{env, fs, time::Duration};
 use tokio::{net::TcpListener, runtime::Runtime, sync::oneshot, time::timeout};

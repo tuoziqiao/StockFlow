@@ -43,8 +43,8 @@ pub async fn roles(app: &App, h: &HeaderMap, query: Page) -> Result<Response> {
     let total: i64 = sqlx::query_scalar("SELECT count(*) FROM roles")
         .fetch_one(&mut *tx)
         .await?;
-    let roles: Vec<(i64, String, String)> =
-        sqlx::query_as("SELECT id,code,name FROM roles ORDER BY id LIMIT ? OFFSET ?")
+    let roles: Vec<(i64, String, String,bool,String)> =
+        sqlx::query_as("SELECT id,code,name,is_builtin,(SELECT json_group_array(permission_code) FROM role_permissions WHERE role_id=roles.id) FROM roles ORDER BY id LIMIT ? OFFSET ?")
             .bind(size)
             .bind(offset)
             .fetch_all(&mut *tx)
@@ -52,7 +52,7 @@ pub async fn roles(app: &App, h: &HeaderMap, query: Page) -> Result<Response> {
     tx.commit().await?;
     let items: Vec<_> = roles
         .into_iter()
-        .map(|(id, code, name)| json!({"id":id,"code":code,"name":name}))
+        .map(|(id, code, name,builtin,permissions)| json!({"id":id,"code":code,"name":name,"is_builtin":builtin,"permissions":serde_json::from_str::<Value>(&permissions).unwrap_or(Value::Null)}))
         .collect();
     Ok(data(
         json!({"items":items,"total":total,"page":page,"page_size":size}),
@@ -65,15 +65,15 @@ pub async fn users(app: &App, h: &HeaderMap, query: Page) -> Result<Response> {
     let total: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
         .fetch_one(&mut *tx)
         .await?;
-    let rows: Vec<(i64, String, String, bool)> = sqlx::query_as(
-        "SELECT id,username,display_name,is_active FROM users ORDER BY id LIMIT ? OFFSET ?",
+    let rows: Vec<(i64, String, String, bool,Option<String>,String)> = sqlx::query_as(
+        "SELECT id,username,display_name,is_active,last_login_at,(SELECT json_group_array(role_id) FROM user_roles WHERE user_id=users.id) FROM users ORDER BY id LIMIT ? OFFSET ?",
     )
     .bind(size)
     .bind(offset)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
-    let items:Vec<Value>=rows.into_iter().map(|(id,username,display_name,is_active)|json!({"id":id,"username":username,"display_name":display_name,"is_active":is_active})).collect();
+    let items:Vec<Value>=rows.into_iter().map(|(id,username,display_name,is_active,last,ids)|json!({"last_login_at":last,"role_ids":serde_json::from_str::<Value>(&ids).unwrap_or(Value::Null),"id":id,"username":username,"display_name":display_name,"is_active":is_active})).collect();
     Ok(data(
         json!({"items":items,"total":total,"page":page,"page_size":size}),
     ))
@@ -170,7 +170,8 @@ pub async fn create(app: &App, h: &HeaderMap, input: NewUser) -> Result<Response
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Active {
-    pub is_active: bool,
+    pub is_active: Option<bool>,
+    pub display_name: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -183,7 +184,7 @@ pub struct Reset {
     pub password: String,
 }
 pub enum Mutation {
-    Active(bool),
+    Profile(Active),
     Roles(Vec<i64>),
     Reset(String),
     Revoke,
@@ -206,13 +207,20 @@ pub async fn update(app: &App, h: &HeaderMap, id: i64, op: Mutation) -> Result<R
     let (mut tx, actor) = manager(app, h, true).await?;
     target(&mut tx, &actor, id).await?;
     let action = match op {
-        Mutation::Active(active) => {
-            sqlx::query("UPDATE users SET is_active=? WHERE id=?")
-                .bind(active)
+        Mutation::Profile(profile) => {
+            if profile.is_active.is_none() && profile.display_name.is_none() {
+                return Err(INVALID);
+            }
+            let name = profile.display_name.as_deref().map(str::trim);
+            if name.is_some_and(|s| !(1..=100).contains(&s.chars().count()) || s.contains('\0')) {
+                return Err(INVALID);
+            }
+            sqlx::query("UPDATE users SET is_active=coalesce(?,is_active),display_name=coalesce(?,display_name) WHERE id=?")
+                .bind(profile.is_active).bind(name)
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
-            "user.active"
+            "user.profile"
         }
         Mutation::Roles(ids) => {
             assign(&mut tx, &actor, id, ids).await?;

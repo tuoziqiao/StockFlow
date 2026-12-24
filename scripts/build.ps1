@@ -24,11 +24,10 @@ try {
     Invoke-StockFlowTool cargo @('test','--locked','--','--nocapture')
     if ($StaticCrt) { $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="$previous -C target-feature=+crt-static" }
     Invoke-StockFlowTool cargo @('build','--release','--locked','--target','x86_64-pc-windows-msvc')
-    New-Item -ItemType Directory -Force "$root/release/p1" | Out-Null
-    Copy-Item -LiteralPath 'target/x86_64-pc-windows-msvc/release/stockflow.exe' -Destination "$root/release/p1/StockFlow.exe" -Force
-    Get-FileHash "$root/release/p1/StockFlow.exe"
+    New-Item -ItemType Directory -Force "$root/release/p3" | Out-Null
+    Copy-Item -LiteralPath 'target/x86_64-pc-windows-msvc/release/stockflow.exe' -Destination "$root/release/p3/StockFlow.exe" -Force
+    Get-FileHash "$root/release/p3/StockFlow.exe"
 } finally {
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS=$previous
     Pop-Location
 }
-

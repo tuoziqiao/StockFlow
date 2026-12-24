@@ -1,0 +1,248 @@
+use super::*;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct NewProduct {
+    name: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Product {
+    name: Option<String>,
+    is_active: Option<bool>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct NewSku {
+    #[serde(default)]
+    specification: String,
+    unit: String,
+    #[serde(default)]
+    remark: String,
+    opening_stock: Option<i64>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Sku {
+    specification: Option<String>,
+    unit: Option<String>,
+    remark: Option<String>,
+    is_active: Option<bool>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Opening {
+    opening_stock: i64,
+}
+
+pub(super) async fn create(
+    State(app): State<App>,
+    h: HeaderMap,
+    input: Input<NewProduct>,
+) -> Result<Response> {
+    create_service(&app, &h, body(input)?).await
+}
+async fn create_service(app: &App, h: &HeaderMap, p: NewProduct) -> Result<Response> {
+    let (mut tx, a) = begin(app, h, "product.manage", true).await?;
+
+    let name = clean(&p.name, 1, 100)?;
+    let now = auth::now()?;
+    let id = sqlx::query("INSERT INTO products(name,created_at,updated_at) VALUES(?,?,?)")
+        .bind(name)
+        .bind(&now)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?
+        .last_insert_rowid();
+    audit(
+        &mut tx,
+        &a,
+        "product.create",
+        "product",
+        id,
+        json!({"name":name}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, data(json!({"id":id}))).into_response())
+}
+pub(super) async fn edit(
+    State(app): State<App>,
+    h: HeaderMap,
+    Path(id): Path<i64>,
+    input: Input<Product>,
+) -> Result<Response> {
+    edit_service(&app, &h, id, body(input)?).await
+}
+async fn edit_service(app: &App, h: &HeaderMap, id: i64, p: Product) -> Result<Response> {
+    let (mut tx, a) = begin(app, h, "product.manage", true).await?;
+
+    let (old, enabled): (String, bool) =
+        sqlx::query_as("SELECT name,is_active FROM products WHERE id=?")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(MISSING)?;
+    let name = clean(p.name.as_deref().unwrap_or(&old), 1, 100)?;
+    let active = p.is_active.unwrap_or(enabled);
+    if name != old
+        && sqlx::query("SELECT 1 FROM ledger WHERE product_id=? AND locked")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .is_some()
+    {
+        return Err(LOCKED);
+    }
+    if !active && sqlx::query("SELECT 1 FROM product_skus WHERE product_id=? AND (is_active OR id IN (SELECT sku_id FROM inventory_balances WHERE current_stock<>0) OR id IN (SELECT id FROM balance_errors))").bind(id).fetch_optional(&mut *tx).await?.is_some(){
+            return Err(ApiError(StatusCode::CONFLICT,"ACTIVE_SKUS","请先清空库存并停用全部规格"))
+    }
+    sqlx::query("UPDATE products SET name=?,is_active=?,updated_at=? WHERE id=?")
+        .bind(name)
+        .bind(active)
+        .bind(auth::now()?)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    audit(
+        &mut tx,
+        &a,
+        "product.edit",
+        "product",
+        id,
+        json!({"name":name,"is_active":active}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(data(json!({"id":id})))
+}
+pub(super) async fn add(
+    State(app): State<App>,
+    h: HeaderMap,
+    Path(product): Path<i64>,
+    input: Input<NewSku>,
+) -> Result<Response> {
+    add_service(&app, &h, product, body(input)?).await
+}
+async fn add_service(app: &App, h: &HeaderMap, product: i64, s: NewSku) -> Result<Response> {
+    let (mut tx, a) = begin(app, h, "product.manage", true).await?;
+
+    if s.opening_stock.is_some() {
+        a.require("inventory.opening")?
+    }
+    let qty = s.opening_stock.unwrap_or(0);
+    if !(0..=MAX).contains(&qty) {
+        return Err(INVALID);
+    }
+    if !sqlx::query_scalar::<_, bool>("SELECT is_active FROM products WHERE id=?")
+        .bind(product)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(MISSING)?
+    {
+        return Err(DISABLED);
+    }
+    let date = auth::now()?;
+    let id=sqlx::query("INSERT INTO product_skus(product_id,specification,unit,remark,created_at,updated_at) VALUES(?,?,?,?,?,?)")
+        .bind(product).bind(clean(&s.specification,0,100)?).bind(clean(&s.unit,1,20)?).bind(clean(&s.remark,0,500)?).bind(&date).bind(&date).execute(&mut *tx).await?.last_insert_rowid();
+    sqlx::query("INSERT INTO inventory_balances(sku_id,opening_stock,current_stock,updated_at) VALUES(?,?,?,?)").bind(id).bind(qty).bind(qty).bind(date).execute(&mut *tx).await?;
+    audit(
+        &mut tx,
+        &a,
+        "sku.create",
+        "sku",
+        id,
+        json!({"product_id":product,"opening_stock":qty}),
+    )
+    .await?;
+    if s.opening_stock.is_some() {
+        audit(
+            &mut tx,
+            &a,
+            "inventory.opening",
+            "sku",
+            id,
+            json!({"old":0,"new":qty}),
+        )
+        .await?
+    }
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, data(json!({"id":id}))).into_response())
+}
+pub(super) async fn modify(
+    State(app): State<App>,
+    h: HeaderMap,
+    Path(id): Path<i64>,
+    input: Input<Sku>,
+) -> Result<Response> {
+    modify_service(&app, &h, id, body(input)?).await
+}
+async fn modify_service(app: &App, h: &HeaderMap, id: i64, s: Sku) -> Result<Response> {
+    let (mut tx, a) = begin(app, h, "product.manage", true).await?;
+
+    reconcile(&mut tx, id).await?;
+    let (spec,unit,note,enabled,locked,qty,parent):(String,String,String,bool,bool,i64,bool)=sqlx::query_as("SELECT l.specification,l.unit,l.remark,l.is_active,l.locked,l.current_stock,p.is_active FROM ledger l JOIN products p ON p.id=l.product_id WHERE l.id=?").bind(id).fetch_optional(&mut *tx).await?.ok_or(MISSING)?;
+    let new_spec = clean(s.specification.as_deref().unwrap_or(&spec), 0, 100)?;
+    let new_unit = clean(s.unit.as_deref().unwrap_or(&unit), 1, 20)?;
+    if locked && (spec != new_spec || unit != new_unit) {
+        return Err(LOCKED);
+    }
+    let active = s.is_active.unwrap_or(enabled);
+    if active && !parent {
+        return Err(DISABLED);
+    }
+    if !active && qty != 0 {
+        return Err(NONZERO);
+    }
+    sqlx::query("UPDATE product_skus SET specification=?,unit=?,remark=?,is_active=?,updated_at=? WHERE id=?").bind(new_spec).bind(new_unit).bind(clean(s.remark.as_deref().unwrap_or(&note),0,500)?).bind(active).bind(auth::now()?).bind(id).execute(&mut *tx).await?;
+    audit(
+        &mut tx,
+        &a,
+        "sku.edit",
+        "sku",
+        id,
+        json!({"is_active":active,"specification":new_spec,"unit":new_unit}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(data(json!({"id":id})))
+}
+pub(super) async fn opening(
+    State(app): State<App>,
+    h: HeaderMap,
+    Path(id): Path<i64>,
+    input: Input<Opening>,
+) -> Result<Response> {
+    opening_service(&app, &h, id, body(input)?).await
+}
+async fn opening_service(app: &App, h: &HeaderMap, id: i64, qty: Opening) -> Result<Response> {
+    let (mut tx, a) = begin(app, h, "inventory.opening", true).await?;
+    let qty = qty.opening_stock;
+    if !(0..=MAX).contains(&qty) {
+        return Err(INVALID);
+    }
+    reconcile(&mut tx, id).await?;
+    let (old, active): (i64, bool) =
+        sqlx::query_as("SELECT opening_stock,is_active FROM ledger WHERE id=?")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(MISSING)?;
+    if !active {
+        return Err(DISABLED);
+    }
+    let result=sqlx::query("UPDATE inventory_balances SET opening_stock=?,current_stock=?,updated_at=? WHERE sku_id=? AND NOT EXISTS(SELECT 1 FROM inventory_transactions WHERE sku_id=?)").bind(qty).bind(qty).bind(auth::now()?).bind(id).bind(id).execute(&mut *tx).await?;
+    if result.rows_affected() != 1 {
+        return Err(LOCKED);
+    }
+    audit(
+        &mut tx,
+        &a,
+        "inventory.opening",
+        "sku",
+        id,
+        json!({"old":old,"new":qty}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(data(json!({"sku_id":id,"current_stock":qty})))
+}

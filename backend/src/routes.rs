@@ -14,8 +14,8 @@ use axum::{
 use serde_json::json;
 use std::net::SocketAddr;
 
-type Input<T> = std::result::Result<Json<T>, JsonRejection>;
-fn body<T>(input: Input<T>) -> Result<T> {
+pub(crate) type Input<T> = std::result::Result<Json<T>, JsonRejection>;
+pub(crate) fn body<T>(input: Input<T>) -> Result<T> {
     input.map(|Json(v)| v).map_err(|err| match err.status() {
         StatusCode::PAYLOAD_TOO_LARGE => {
             ApiError(StatusCode::PAYLOAD_TOO_LARGE, "TOO_LARGE", "请求过大")
@@ -26,6 +26,7 @@ fn body<T>(input: Input<T>) -> Result<T> {
 }
 pub fn router() -> Router<App> {
     Router::new()
+        .merge(crate::stock::router())
         .route("/api/v1/setup/status", get(status))
         .route("/api/v1/setup", post(setup))
         .route("/api/v1/auth/login", post(login))
@@ -38,7 +39,12 @@ pub fn router() -> Router<App> {
         .route("/api/v1/users/{id}/roles", put(roles_for_user))
         .route("/api/v1/users/{id}/revoke-sessions", post(revoke))
         .route("/api/v1/users/{id}/reset-password", post(reset))
-        .route("/api/v1/roles", get(roles))
+        .route("/api/v1/permissions", get(crate::roles::permissions))
+        .route(
+            "/api/v1/roles/{id}",
+            patch(crate::roles::edit).delete(crate::roles::remove),
+        )
+        .route("/api/v1/roles", get(roles).post(crate::roles::create))
         .route("/api/v1/settings", get(settings))
 }
 async fn settings(State(app): State<App>, h: HeaderMap) -> Result<Response> {
@@ -115,7 +121,7 @@ async fn active(
     Path(id): Path<i64>,
     input: Input<access::Active>,
 ) -> Result<Response> {
-    access::update(&app, &h, id, Mutation::Active(body(input)?.is_active)).await
+    access::update(&app, &h, id, Mutation::Profile(body(input)?)).await
 }
 async fn roles_for_user(
     State(app): State<App>,

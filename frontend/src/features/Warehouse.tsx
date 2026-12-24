@@ -1,0 +1,159 @@
+import { Button } from '@heroui/react'
+import { useState } from 'react'
+import { Editor,Field,Grid,Search,num,retry,text,useData,useFilters,type Col,type Page,type UserProps } from '../components/business'
+
+export type Sku={id:number,product_id:number,product_name:string,specification:string,unit:string,remark:string,is_active:boolean,locked:boolean,current_stock:number,opening_stock:number,total_in:number,total_out:number}
+type Tx={id:number,sku_id:number,product_name:string,specification:string,unit:string,remark:string,business_date:string,type:'IN'|'OUT',quantity:number,handler_name:string,counterparty:string,reverses_id:number|null,reversed_by:number|null,reversal_reason:string,balance_after:number,business_no:string}
+type Summary={count:number,totals:{unit:string,stock:string,incoming:string,outgoing:string}[],products:{id:number,name:string,unit:string,stock:string}[],recent:{id:number,date:string,name:string,spec:string,quantity:number,type:string,unit:string}[]}
+export function Clip({value}:{value:string}){return <span className="clip" title={value}>{value||'—'}</span>}
+function Kind({kind}:{kind:string}){return <span className={kind==='IN'?'good':'out'}>{kind==='IN'?'入库':'出库'}</span>}
+function Metrics({summary}:{summary:Summary}){
+  return <div className="metrics">
+    {([['stock','当前库存'],['incoming','累计入库'],['outgoing','累计出库']] as const).map(([k,label])=>
+      <section key={k} className={k}><p>{label}</p>{summary.totals.length?summary.totals.map(t=><b key={t.unit}>{num(t[k])} <small>{t.unit}</small></b>):<b>—</b>}</section>)}
+    <section><p>规格总数</p><b>{num(summary.count)} <small>SKU</small></b></section>
+  </div>
+}
+export function Dashboard({user}:UserProps){
+  const result=useData<Summary>('dashboard')
+  if(result.isError)return retry(result.error,result.refetch)
+  if(!result.data)return <p role="status">正在汇总库存…</p>
+  const {products,recent}=result.data
+  const inventory=user.permissions.includes('inventory.read')
+  const records=user.permissions.includes('transaction.read')
+  const maxima=new Map<string,number>()
+  for(const p of products)maxima.set(p.unit,Math.max(1,Number(p.stock),maxima.get(p.unit)??0))
+  return <>
+    <div className="heading"><h1>工作台</h1><Button variant="secondary" isDisabled={result.isFetching} onPress={()=>{void result.refetch()}}>刷新</Button></div>
+    <Metrics summary={result.data}/>
+    <div className="overview">
+      <section><h2>产品库存分布 {inventory&&<a href="/inventory">查看台账 →</a>}</h2>
+        {!products.length&&<div className="empty">暂无库存记录 {user.permissions.includes('product.manage')&&<a href="/products">添加产品</a>}</div>}
+        {products.map(p=><div className="distribution" key={p.id+':'+p.unit}>
+          {inventory?<a href={'/inventory?product_id='+p.id}><Clip value={p.name}/></a>:<Clip value={p.name}/>}
+          <progress aria-label={p.name+'库存'} value={Number(p.stock)} max={maxima.get(p.unit)}/>
+          <strong>{num(p.stock)} {p.unit}</strong></div>)}
+      </section>
+      {records&&<section><h2>最近流水 <a href="/transactions">全部记录 →</a></h2>
+        {!recent.length&&<div className="empty">暂无记录</div>}
+        {recent.map(t=><a className="recent" key={t.id} href={'/transactions?detail='+t.id}><Kind kind={t.type}/><Clip value={t.name+' '+t.spec}/><time>{t.date}</time><strong>{num(t.quantity)} {t.unit}</strong></a>)}
+      </section>}
+    </div>
+  </>
+}
+export function Inventory({user}:UserProps){
+  const filters=useFilters()
+  const {params,update}=filters
+  const result=useData<Page<Sku>>('inventory?'+params)
+  const summary=useData<Summary>('dashboard',user.permissions.includes('dashboard.read'))
+  const cols:Col<Sku>[]=[
+    {key:'product_name',title:'产品名称',sort:true,render:r=>user.permissions.includes('transaction.read')?<a href={'/transactions?sku_id='+r.id}><Clip value={r.product_name}/></a>:<Clip value={r.product_name}/>},
+    {key:'specification',title:'规格型号',sort:true,render:r=><Clip value={r.specification}/>},
+    {key:'unit',title:'单位',render:r=>r.unit},
+    {key:'opening_stock',title:'期初库存',sort:true,numeric:true,render:r=>num(r.opening_stock)},
+    {key:'total_in',title:'累计入库数',sort:true,numeric:true,render:r=>num(r.total_in)},
+    {key:'total_out',title:'累计出库数',sort:true,numeric:true,render:r=>num(r.total_out)},
+    {key:'current_stock',title:'当前库存数',sort:true,numeric:true,render:r=><strong>{num(r.current_stock)}</strong>},
+    {key:'remark',title:'备注',render:r=><Clip value={r.remark}/>}
+  ]
+  return <><div className="heading"><h1>库存台账</h1>{summary.data&&<p>全仓汇总 · 按单位统计</p>}</div>
+    {summary.data&&<Metrics summary={summary.data}/>}
+    {summary.isError&&retry(summary.error,summary.refetch)}
+    <Grid label="库存台账" filters={filters} result={result} cols={cols} tools={<>
+      <Search filters={filters}/>
+      <input placeholder="精确规格" aria-label="规格型号" value={params.get('specification')??''} onChange={e=>update({specification:e.target.value})}/>
+      <select aria-label="状态" value={params.get('is_active')??''} onChange={e=>update({is_active:e.target.value})}><option value="">全部状态</option><option value="true">启用</option><option value="false">停用</option></select>
+      {params.has('product_id')&&<span>产品 #{params.get('product_id')}</span>}
+    </>} empty={user.permissions.includes('product.manage')&&<a href="/products">添加产品</a>}/>
+  </>
+}
+
+type Mode='IN'|'OUT'
+type Options={today:string,items:Pick<Sku,'id'|'product_id'|'product_name'|'specification'|'unit'|'current_stock'>[],parties:string[]}
+function Registration({user,kind,close}:UserProps&{kind:Mode,close:()=>void}){
+  const options=useData<Options>('transactions/options')
+  const [name,setName]=useState('')
+  const [sku,setSku]=useState('')
+  const [qty,setQty]=useState('')
+  const items=options.data?.items??[]
+  const matches=items.filter(s=>s.product_name===name)
+  const selected=matches.find(s=>String(s.id)===sku)??(matches.length===1?matches[0]:undefined)
+  const inbound=kind==='IN'
+  const quantity=Number(qty)
+  const valid=Number.isInteger(quantity)&&quantity>=1&&quantity<=1000000000
+  const balance=selected&&valid?selected.current_stock+(inbound?quantity:-quantity):undefined
+  const invalid=balance!==undefined&&(balance<0||!Number.isSafeInteger(balance))
+  return <Editor user={user} title={inbound?'新增入库':'新增出库'} close={close} submit={inbound?'确认入库':'确认出库'}
+    disabled={!selected||!valid||invalid||options.isError}
+    prepare={f=>({path:'transactions',idempotent:true,body:{business_date:text(f,'date'),type:kind,sku_id:selected?.id,quantity,
+      counterparty:text(f,'party'),handler_name:text(f,'handler'),remark:text(f,'remark')}})}>
+    {options.isError?retry(options.error,options.refetch):!options.data?<p>正在加载规格…</p>:!items.length?<p>暂无启用的规格，请先在产品管理中添加并启用规格。</p>:<>
+      <label>业务日期<input type="date" required name="date" max={options.data.today} defaultValue={options.data.today}/></label>
+      <label>产品名称<input required list="products" placeholder="搜索并选择产品" value={name} onChange={e=>{setName(e.target.value);setSku('')}}/></label>
+      <datalist id="products">{[...new Set(items.map(s=>s.product_name))].map(v=><option key={v} value={v}/>)}</datalist>
+      <label>规格型号<select required disabled={!matches.length} value={selected?.id??''} onChange={e=>setSku(e.target.value)}>
+        <option value="">请选择规格</option>{matches.map(s=><option value={s.id} key={s.id}>{s.specification||'无规格'}</option>)}</select></label>
+      <label>数量 {selected&&'（'+selected.unit+'）'}<input required type="number" min="1" max="1000000000" step="1" value={qty} onChange={e=>setQty(e.target.value)}/></label>
+      {selected&&<div className="preview">当前库存 <b>{num(selected.current_stock)}</b> → 预计 <b>{balance??'—'}</b> {selected.unit}<p>以提交时的库存为准</p></div>}
+      {invalid&&<div role="alert">{inbound?'超出库存上限':'库存不足，可用 '+selected?.current_stock}</div>}
+      <label>往来单位（选填）<input list="parties" name="party" maxLength={200}/></label>
+      <datalist id="parties">{options.data.parties.map(p=><option key={p} value={p}/>)}</datalist>
+      <Field label="经办人" name="handler" value={user.display_name}/>
+      <label>备注（选填）<textarea name="remark" maxLength={500}/></label>
+    </>}
+  </Editor>
+}
+function Details({user,id,close}:UserProps&{id:number,close:()=>void}){
+  const result=useData<Tx>('transactions/'+id)
+  const t=result.data
+  const [reverse,set]=useState(false)
+  const can=t&&!t.reversed_by&&!t.reverses_id&&user.permissions.includes('transaction.reverse')
+  const effect=t?(t.type==='IN'?'减少':'增加')+num(t.quantity)+t.unit:''
+  return <Editor title={reverse?'冲销登记':'流水详情'} user={user} close={close} danger submit="确认冲销"
+    prepare={reverse&&can?f=>({path:'transactions/'+id+'/reverse',body:{reason:text(f,'reason')},idempotent:true,confirm:'冲销 '+t?.business_no+' 后库存将'+effect+'，确认继续？'}):undefined}>
+    {result.isError?retry(result.error,result.refetch):!t?<p>正在读取流水…</p>:<>
+      <h3>{t.business_no} · {t.business_date} <Kind kind={t.type}/></h3>
+      <strong>{t.product_name} / {t.specification||'无规格'} · {num(t.quantity)} {t.unit}</strong>
+      <p>SKU #{t.sku_id} · 登记后库存 {num(t.balance_after)} {t.unit}</p>
+      <p>往来单位　{t.counterparty||'—'}</p><p>经办人　{t.handler_name||'—'}</p><p>备注　{t.remark||'—'}</p>
+      {t.reverses_id&&<><p>冲销原因　{t.reversal_reason}</p><a href={'/transactions?detail='+t.reverses_id}>查看原流水 TX-{t.reverses_id}</a></>}
+      {t.reversed_by&&<a href={'/transactions?detail='+t.reversed_by}>已冲销 · 查看 TX-{t.reversed_by}</a>}
+      {can&&!reverse&&<Button type="button" variant="danger-soft" onPress={()=>set(true)}>冲销此笔</Button>}
+      {reverse&&can&&<><p>冲销将追加今天的反向流水，库存将{effect}。</p><Field label="冲销原因" name="reason" max={500}/></>}
+    </>}
+  </Editor>
+}
+export function Transactions({user}:UserProps){
+  const filters=useFilters()
+  const {params,update}=filters
+  const query=new URLSearchParams(params)
+  query.delete('detail')
+  const result=useData<Page<Tx>>('transactions?'+query)
+  const [kind,set]=useState<Mode>()
+  const cols:Col<Tx>[]=[
+    {key:'seq',title:'序号',numeric:true,render:(_,i)=>i},
+    {key:'business_date',title:'日期',sort:true,render:t=>t.business_date},
+    {key:'type',title:'业务类型',render:t=><><Kind kind={t.type}/> {t.reverses_id?'冲销':t.reversed_by?'已冲销':''}</>},
+    {key:'product_name',title:'产品名称',sort:true,render:t=><Clip value={t.product_name}/>},
+    {key:'specification',title:'规格型号',render:t=><Clip value={t.specification}/>},
+    {key:'unit',title:'单位',render:t=>t.unit},
+    {key:'quantity',title:'数量',numeric:true,sort:true,render:t=><strong>{num(t.quantity)}</strong>},
+    {key:'counterparty',title:'往来单位',render:t=><Clip value={t.counterparty}/>},
+    {key:'handler_name',title:'经办人',render:t=><Clip value={t.handler_name}/>},
+    {key:'remark',title:'备注',render:t=><Clip value={t.remark}/>},
+    {key:'actions',title:'操作',render:t=><button onClick={()=>update({detail:String(t.id),page:String(result.data?.page??1)})}>详情</button>}
+  ]
+  return <><div className="heading"><h1>出入库登记</h1>
+    {user.permissions.includes('transaction.out')&&<Button variant="secondary" onPress={()=>set('OUT')}>新增出库</Button>}
+    {user.permissions.includes('transaction.in')&&<Button onPress={()=>set('IN')}>新增入库</Button>}</div>
+    <Grid label="出入库登记" result={result} cols={cols} filters={filters} tools={<>
+      <Search filters={filters}/>
+      {(['from','to'] as const).map((k,i)=><label key={k}>{i?'至':'从'} <input type="date" value={params.get(k)??''} onChange={e=>update({[k]:e.target.value})}/></label>)}
+      <select aria-label="业务类型" value={params.get('type')??''} onChange={e=>update({type:e.target.value})}><option value="">全部类型</option><option value="IN">入库</option><option value="OUT">出库</option></select>
+      {Object.entries({counterparty:'往来单位',handler_name:'经办人',quantity:'数量'}).map(([k,label])=><input key={k} aria-label={label} placeholder={label} type={k==='quantity'?'number':'text'} value={params.get(k)??''} onChange={e=>update({[k]:e.target.value})}/>)}
+      <input aria-label="SKU 编号" placeholder="SKU 编号" type="number" min={1} value={params.get('sku_id')??''} onChange={e=>update({sku_id:e.target.value})}/>
+    </>}/>
+    {kind&&<Registration kind={kind} user={user} close={()=>set(undefined)}/>}
+    {params.has('detail')&&<Details user={user} id={Number(params.get('detail'))} close={()=>update({detail:'',page:params.get('page')??'1'})}/>}
+  </>
+}

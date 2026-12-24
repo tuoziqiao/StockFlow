@@ -42,7 +42,7 @@ export function AuthForm({mode,user}:Props) {
           replace('/login#created')
         } else {
           await api('auth/login',{username,password},token)
-          replace('/account')
+          replace('/')
         }
       }
     } catch (e) {

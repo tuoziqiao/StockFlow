@@ -6,7 +6,7 @@ try {
     $run=New-Item -ItemType Directory "release/检查 $id"
     New-Item -ItemType Directory -Force docs | Out-Null
     $exe=Join-Path $run.FullName 'StockFlow.exe'
-    Copy-Item -LiteralPath 'release/p1/StockFlow.exe' -Destination $exe
+    Copy-Item -LiteralPath 'release/p3/StockFlow.exe' -Destination $exe
     $dist=(Resolve-Path 'frontend/dist').Path
     if ($dist -ne (Join-Path $root 'frontend\dist') -or (Get-Item $dist).LinkType) {throw 'Unexpected dist path'}
     Rename-Item -LiteralPath $dist -NewName "dist-$id"
@@ -33,4 +33,3 @@ try {
         Write-Output 'Menu event and listener shutdown OK'
     } finally {Rename-Item -LiteralPath "$root/frontend/dist-$id" -NewName 'dist'}
 } finally {Pop-Location}
-

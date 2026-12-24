@@ -18,11 +18,11 @@ export const cache = new QueryClient({
 export function describe(error: unknown) {
   return error instanceof ApiError ? error.message : '无法连接本机服务，请检查服务状态后重试'
 }
-export async function api<T>(path: string, body?: object, csrf?: string): Promise<T> {
+export async function api<T>(path: string, body?: object, csrf?: string, method = body ? 'POST' : 'GET', key?:string): Promise<T> {
   const response = await fetch('/api/v1/' + path, {
-    method: body ? 'POST' : 'GET',
+    method,
     credentials: 'same-origin', cache: 'no-store',
-    headers: body ? { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf ?? '' } : {},
+    headers: body ? { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf ?? '', ...(key ? {'Idempotency-Key':key} : {}) } : {},
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(15000),
   })
@@ -32,7 +32,8 @@ export async function api<T>(path: string, body?: object, csrf?: string): Promis
       cache.clear()
       location.replace('/login')
     }
-    throw new ApiError(response.status, envelope.error?.message ?? '请求失败', envelope.error?.code ?? '')
+    const available=envelope.error?.details?.available
+    throw new ApiError(response.status, typeof available==='number' ? '库存不足，当前可用量为 '+available : envelope.error?.message ?? '请求失败', envelope.error?.code ?? '')
   }
   return envelope.data as T
 }

@@ -128,6 +128,13 @@ pub async fn prepare(root: &Path) -> Startup<SqlitePool> {
     if !valid {
         return Err("权限种子或管理员状态异常".into());
     }
+    if sqlx::query("SELECT id FROM balance_errors LIMIT 1")
+        .fetch_optional(&pool)
+        .await?
+        .is_some()
+    {
+        return Err("库存对账异常，请先备份并检查余额与流水".into());
+    }
     Ok(pool)
 }
 #[cfg(test)]

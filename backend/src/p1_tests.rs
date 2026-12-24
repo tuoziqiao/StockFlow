@@ -283,3 +283,4 @@ async fn local_setup_cookie_csrf_rbac_and_revocation() {
     assert_eq!(send(&app, me()).await.status(), 401);
     pool.close().await;
 }
+mod p2;
