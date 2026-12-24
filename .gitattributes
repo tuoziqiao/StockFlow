@@ -1,0 +1,2 @@
+backend/migrations/*.sql text eol=lf
+backend/tests/fixtures/*.sql text eol=lf

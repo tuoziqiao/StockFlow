@@ -1,0 +1,12 @@
+node_modules/
+dist/
+target/
+release/
+data/
+logs/
+backups/
+*.db*
+*.log
+config.toml
+.env*
+.playwright/

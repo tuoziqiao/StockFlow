@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { randomBytes } from 'node:crypto'
+const base = new URL(process.argv[2])
+assert.equal(base.hostname,'127.0.0.1')
+const get = (path,method='GET') => fetch(new URL(path, base),{method})
+const home = await (await get('/')).text()
+assert.ok(home.includes('/assets/'))
+for (const path of ['/inventory','/index.html']) {
+  assert.equal(await (await get(path)).text(),home)
+  const head = await get(path,'HEAD')
+  assert.equal(head.status,200)
+  assert.equal(await head.text(),'')
+}
+for (const [,path] of home.matchAll(/(?:src|href)="(\/[^"]+)"/g)) {
+  const res = await get(path)
+  assert.equal(res.status,200)
+  const type = path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':'image/svg+xml'
+  assert.equal(res.headers.get('content-type'),type)
+  if (path.startsWith('/assets/')) assert.match(res.headers.get('cache-control'),/immutable/)
+  assert.ok((await res.arrayBuffer()).byteLength)
+}
+for (const path of ['/assets/missing.js','/missing.css','/assets/%2Fbad.js']) {
+  assert.equal((await get(path)).status,404)
+}
+assert.equal((await get('/inventory','POST')).status,403)
+assert.equal((await fetch(new URL('/inventory',base),{method:'POST',headers:{Origin:base.origin}})).status,405)
+assert.equal((await get('/api/v1/users')).status,401)
+const api = await get('/api/v1/missing')
+assert.equal(api.status,404)
+assert.equal((await api.json()).error.code,'NOT_FOUND')
+assert.deepEqual(await (await get('/api/v1/health')).json(),{status:'ok'})
+console.log('HTTP OK')
+const browser=await chromium.launch({channel:'msedge',headless:false})
+async function contrast(page) {
+  const ratios=await page.evaluate(()=>{
+    function luminance(color) {
+      const [r,g,b]=color.match(/\d+/g).slice(0,3).map(Number).map(n=>n/255)
+        .map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4)
+      return 0.2126*r+0.7152*g+0.0722*b
+    }
+    return ['.good','th','input','main button'].map(selector=>{
+      const style=getComputedStyle(document.querySelector(selector))
+      const a=luminance(style.color), b=luminance(style.backgroundColor)
+      return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)
+    })
+  })
+  console.log('contrast',ratios)
+  assert.ok(ratios.every(r=>r>=4.5))
+}
+try {
+  console.log('Edge',browser.version())
+  const page=await browser.newPage({viewport:{width:1280,height:720},locale:'zh-CN'})
+  page.setDefaultTimeout(15000)
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  page.on('console',msg=>{ if(msg.type()==='error' && !msg.text().includes('401'))errors.push(msg.text().slice(0,180)) })
+  await page.route('**/*',route=>{
+    if(new URL(route.request().url()).origin===base.origin)return route.continue()
+    errors.push('external request')
+    return route.abort()
+  })
+  await page.goto(new URL('/setup',base).href)
+  const field=name=>page.locator('input[name="'+name+'"]')
+  const password=randomBytes(24).toString('hex')
+  const changed=randomBytes(24).toString('hex')
+  console.log('请在 3 分钟内通过本次测试托盘查看本机初始化码，输入页面首栏后按 Tab。')
+  await field('token').focus()
+  await page.waitForFunction(()=>document.querySelector('input[name="token"]')?.value.length===32,null,{timeout:180000})
+  await field('username').fill('p1_smoke')
+  await field('name').fill('验收管理员')
+  await field('password').fill(password)
+  await field('confirm').fill(password)
+  await page.getByRole('button',{name:'创建管理员'}).click()
+  await page.getByText('管理员已创建，请登录。').waitFor()
+  await field('username').fill('p1_smoke')
+  await field('password').fill(password)
+  await field('password').press('Enter')
+  await field('current').fill(password)
+  await field('password').fill(changed)
+  await field('confirm').fill(changed)
+  await page.getByRole('button',{name:'保存密码'}).click()
+  await page.getByText('密码已更新。').waitFor()
+  await page.getByRole('link',{name:'服务检查'}).click()
+  await page.reload()
+  await page.getByText('正常',{exact:true}).waitFor()
+  await page.getByLabel('外观').selectOption('light')
+  await page.locator('html.light').waitFor()
+  await contrast(page)
+  await page.screenshot({path:'docs/p1-light.png'})
+  await page.getByText('检查说明').press('Enter')
+  await page.getByRole('dialog').waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({state:'hidden'})
+  await page.getByLabel('筛选结果').fill('失败')
+  await page.getByText('清除筛选').click()
+  for(let i=2;i<=21;i++){
+    await page.getByText('重新检查').click()
+    await page.locator('footer').filter({hasText:'共 '+i+' 条'}).waitFor()
+  }
+  await page.getByText('下一页').click()
+  assert.equal(await page.locator('tbody tr').count(),1)
+  await page.getByLabel('外观').selectOption('dark')
+  await page.setViewportSize({width:390,height:844})
+  await page.locator('html.dark').waitFor()
+  await page.waitForTimeout(350)
+  await contrast(page)
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390)
+  await page.screenshot({path:'docs/p1-dark.png'})
+  assert.deepEqual(errors,[])
+  await page.context().setOffline(true)
+  await page.getByText('重新检查').click()
+  await page.getByText('连接失败',{exact:true}).waitFor()
+  await page.context().setOffline(false)
+  await page.getByText('重试').click()
+  await page.getByText('重新检查').waitFor()
+  await page.getByRole('button',{name:'退出',exact:true}).click()
+  await page.getByRole('button',{name:'登录',exact:true}).waitFor()
+  assert.equal((await page.request.get(new URL('/api/v1/auth/me',base).href)).status(),401)
+  console.log('UI OK')
+} finally {await browser.close()}

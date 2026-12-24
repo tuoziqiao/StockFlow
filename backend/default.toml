@@ -1,0 +1,15 @@
+[server]
+port = 8080
+lan_enabled = false
+allowed_hosts = []
+timezone = "Asia/Shanghai"
+
+[session]
+idle_minutes = 30
+absolute_hours = 12
+
+[backup]
+# P1 仅执行升级前快照
+enabled = false
+daily_time = "02:00"
+retention_count = 14

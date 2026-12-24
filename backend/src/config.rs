@@ -1,0 +1,93 @@
+use serde::Deserialize;
+use std::{fs, io::Write, path::Path};
+
+pub type Startup<T> = Result<T, Box<dyn std::error::Error>>;
+
+pub fn local_dir(dir: &Path) -> Startup<()> {
+    use std::path::{Component, Prefix};
+    use windows_sys::Win32::{
+        Storage::FileSystem::GetDriveTypeW,
+        System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOVABLE},
+    };
+    let path = dir.canonicalize()?;
+    let drive = match path.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => letter,
+            _ => return Err("不允许使用网络共享目录".into()),
+        },
+        _ => return Err("本机路径无效".into()),
+    };
+    let root = [u16::from(drive), 58, 92, 0];
+    // SAFETY: 使用本地盘符构造以 NUL 结尾的 UTF-16 根路径。
+    if !matches!(
+        unsafe { GetDriveTypeW(root.as_ptr()) },
+        DRIVE_FIXED | DRIVE_REMOVABLE
+    ) {
+        return Err("请选择可写的本地磁盘".into());
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub server: Server,
+    pub session: Session,
+    backup: Backup,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Server {
+    pub port: u16,
+    lan_enabled: bool,
+    allowed_hosts: Vec<String>,
+    timezone: String,
+}
+#[derive(Deserialize, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct Session {
+    pub idle_minutes: i64,
+    pub absolute_hours: i64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Backup {
+    enabled: bool,
+    daily_time: String,
+    retention_count: u16,
+}
+
+pub fn load(root: &Path) -> Startup<Config> {
+    let path = root.join("config.toml");
+    if !path.try_exists()? {
+        let mut file = fs::File::create_new(&path)?;
+        file.write_all(include_bytes!("../default.toml"))?;
+        file.sync_all()?;
+    }
+    let cfg: Config =
+        toml::from_str(&fs::read_to_string(path)?).map_err(|_| "config.toml 格式或字段错误")?;
+    if cfg.server.port == 0
+        || cfg.server.lan_enabled
+        || !cfg.server.allowed_hosts.is_empty()
+        || cfg.server.timezone != "Asia/Shanghai"
+    {
+        return Err("P1 只允许本机、有效端口与 Asia/Shanghai".into());
+    }
+    if !(1..=168).contains(&cfg.session.absolute_hours)
+        || !(1..=cfg.session.absolute_hours * 60).contains(&cfg.session.idle_minutes)
+    {
+        return Err("会话时限无效".into());
+    }
+    if cfg.backup.enabled
+        || cfg.backup.retention_count == 0
+        || !cfg.backup.daily_time.split_once(':').is_some_and(|(h, m)| {
+            h.len() == 2
+                && m.len() == 2
+                && h.parse::<u8>().is_ok_and(|n| n < 24)
+                && m.parse::<u8>().is_ok_and(|n| n < 60)
+        })
+    {
+        return Err("备份配置无效，定时任务将在 P4 启用".into());
+    }
+    Ok(cfg)
+}

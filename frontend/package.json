@@ -1,0 +1,32 @@
+{
+  "name": "stockflow-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "lint": "eslint src tests",
+    "typecheck": "tsc --noEmit",
+    "test:ci": "vitest run",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "5",
+    "react": "19",
+    "react-dom": "19",
+    "@heroui/react": "3.2.9",
+    "@heroui/styles": "3",
+    "@tanstack/react-table": "8"
+  },
+  "devDependencies": {
+    "@types/react": "19",
+    "@types/react-dom": "19",
+    "@tailwindcss/vite": "4",
+    "tailwindcss": "4",
+    "vite": "8",
+    "typescript": "6",
+    "eslint": "10",
+    "typescript-eslint": "8",
+    "vitest": "4",
+    "playwright": "1"
+  }
+}

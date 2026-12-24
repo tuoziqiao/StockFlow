@@ -1,0 +1,19 @@
+found 0 vulnerabilities
+npm.cmd ci --strict-peer-deps => 0
+npm.cmd run lint => 0
+npm.cmd run typecheck => 0
+      Tests  1 passed (1)
+npm.cmd run test:ci => 0
+dist/assets/index-oA57TVFj.css  482.71 kB │ gzip:  44.59 kB
+dist/assets/index-CAiu_1U-.js   408.13 kB │ gzip: 128.86 kB
+npm.cmd run build => 0
+cargo fmt --check => 0
+cargo check --locked => 0
+cargo clippy --locked --all-targets --all-features -- -D warnings => 0
+SQLite 3.54.1
+test database::tests::disk_migration_concurrency_and_backup ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+test cookie_roundtrip ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo test --locked -- --nocapture => 0
+cargo build --release --locked --target x86_64-pc-windows-msvc => 0

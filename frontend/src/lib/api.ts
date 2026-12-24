@@ -1,0 +1,55 @@
+import { QueryClient } from '@tanstack/react-query'
+
+export type Identity = {
+  id: number
+  username: string
+  display_name: string
+  csrf_token: string
+  must_change_password: boolean
+  permissions: string[]
+  is_admin: boolean
+}
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string, readonly code: string) { super(message) }
+}
+export const cache = new QueryClient({
+  defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
+})
+export function describe(error: unknown) {
+  return error instanceof ApiError ? error.message : '无法连接本机服务，请检查服务状态后重试'
+}
+export async function api<T>(path: string, body?: object, csrf?: string): Promise<T> {
+  const response = await fetch('/api/v1/' + path, {
+    method: body ? 'POST' : 'GET',
+    credentials: 'same-origin', cache: 'no-store',
+    headers: body ? { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf ?? '' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15000),
+  })
+  const envelope = await response.json()
+  if (!response.ok) {
+    if (response.status === 401 && path !== 'auth/login' && path !== 'auth/me') {
+      cache.clear()
+      location.replace('/login')
+    }
+    throw new ApiError(response.status, envelope.error?.message ?? '请求失败', envelope.error?.code ?? '')
+  }
+  return envelope.data as T
+}
+export async function identity() {
+  const { initialized } = await api<{initialized:boolean}>('setup/status')
+  if (!initialized) return { mode: 'setup' as const }
+  try {
+    return { mode: 'signed' as const, user: await api<Identity>('auth/me') }
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      cache.removeQueries({ queryKey: ['private'] })
+      return { mode: 'login' as const }
+    }
+    throw error
+  }
+}
+export function replace(path:string) {
+  cache.clear()
+  location.replace(path)
+}
