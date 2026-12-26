@@ -9,11 +9,12 @@ mod launcher;
 mod middleware;
 mod roles;
 mod routes;
+mod settings_dialog;
 mod state;
 mod stock;
 
 use std::{env, fs, time::Duration};
-use tokio::{net::TcpListener, runtime::Runtime, sync::oneshot, time::timeout};
+use tokio::{net::TcpListener, runtime::Runtime, sync::oneshot};
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let exe = env::current_exe()?;
@@ -44,11 +45,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "无法初始化日志")?;
     let rt = Runtime::new()?;
     let db = rt.block_on(database::prepare(root))?;
-    let listener = rt.block_on(TcpListener::bind((
-        std::net::Ipv4Addr::LOCALHOST,
-        if smoke { 0 } else { config.server.port },
-    )))?;
-    let url = format!("http://{}", listener.local_addr()?);
     use std::sync::{Arc, Mutex};
     let initialized = rt
         .block_on(auth::initialized(&db))
@@ -62,16 +58,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let dummy = rt
         .block_on(async { tokio::task::spawn_blocking(|| auth::hash(&auth::random()?)).await })?
         .map_err(|_| "密码组件启动失败")?;
-    let router = app::router(Arc::new(state::State {
-        db: db.clone(),
-        session: config.session,
-        host: listener.local_addr()?.to_string(),
-        setup: setup.clone(),
-        dummy,
-        workers: Arc::new(tokio::sync::Semaphore::new(2)),
-        limits: Mutex::default(),
-        dev: cfg!(debug_assertions) && env::args_os().nth(1).is_some_and(|v| v == "--dev"),
-    }));
+    let brand = Arc::new(std::sync::RwLock::new(config.server.brand.clone()));
+    let workers = Arc::new(tokio::sync::Semaphore::new(2));
+    let session = config.session;
+    let make_router = |host: String| {
+        app::router(Arc::new(state::State {
+            db: db.clone(),
+            session,
+            host,
+            brand: brand.clone(),
+            setup: setup.clone(),
+            dummy: dummy.clone(),
+            workers: workers.clone(),
+            limits: Mutex::default(),
+            dev: cfg!(debug_assertions) && env::args_os().nth(1).is_some_and(|v| v == "--dev"),
+        }))
+    };
     let cleanup_db = db.clone();
     let cleanup=rt.spawn(async move {
         let mut timer=tokio::time::interval(Duration::from_secs(300));
@@ -82,24 +84,78 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
-    let (tx, rx) = oneshot::channel();
-    let server = rt.spawn(async move {
-        axum::serve(
-            listener,
-            router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-        )
-        .with_graceful_shutdown(async {
-            let _ = rx.await;
-        })
-        .await
-    });
-    println!("{url}");
-    let result = launcher::run(&url, smoke.then_some(root), setup);
+    let mut service = Service {
+        rt: &rt,
+        make_router: &make_router,
+        running: None,
+    };
+    let result = launcher::run(root, smoke, setup.clone(), &mut service, config, &brand);
     cleanup.abort();
-    let _ = tx.send(());
-    rt.block_on(async { timeout(Duration::from_secs(5), server).await })???;
+    service.request_stop();
+    rt.block_on(async { tokio::time::timeout(Duration::from_secs(5), service.finish()).await })??;
     rt.block_on(db.close());
     result
+}
+
+struct Running {
+    url: String,
+    shutdown: Option<oneshot::Sender<()>>,
+    task: tokio::task::JoinHandle<std::io::Result<()>>,
+}
+struct Service<'a> {
+    rt: &'a Runtime,
+    make_router: &'a dyn Fn(String) -> axum::Router,
+    running: Option<Running>,
+}
+
+impl Service<'_> {
+    fn start(&mut self, port: u16) -> config::Startup<()> {
+        if self.running.is_some() {
+            return Ok(());
+        }
+        let listener = self
+            .rt
+            .block_on(TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)))?;
+        let host = listener.local_addr()?.to_string();
+        let url = format!("http://{host}");
+        let router = (self.make_router)(host);
+        let (shutdown, rx) = oneshot::channel();
+        let task = self.rt.spawn(async move {
+            axum::serve(
+                listener,
+                router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .with_graceful_shutdown(async {
+                let _ = rx.await;
+            })
+            .await
+        });
+        println!("{url}");
+        self.running = Some(Running {
+            url,
+            shutdown: Some(shutdown),
+            task,
+        });
+        Ok(())
+    }
+
+    fn request_stop(&mut self) {
+        if let Some(tx) = self
+            .running
+            .as_mut()
+            .and_then(|server| server.shutdown.take())
+        {
+            let _ = tx.send(());
+        }
+    }
+
+    async fn finish(&mut self) -> config::Startup<()> {
+        if let Some(server) = self.running.take() {
+            println!("stockflow:stopped");
+            server.task.await??;
+        }
+        Ok(())
+    }
 }
 
 fn main() -> std::process::ExitCode {

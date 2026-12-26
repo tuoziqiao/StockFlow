@@ -1,5 +1,6 @@
 [server]
 port = 8080
+brand = "StockFlow"
 lan_enabled = false
 allowed_hosts = []
 timezone = "Asia/Shanghai"

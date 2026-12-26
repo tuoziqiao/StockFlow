@@ -58,7 +58,7 @@ async fn settings(State(app): State<App>, h: HeaderMap) -> Result<Response> {
 }
 async fn status(State(app): State<App>) -> Result<Response> {
     Ok(data(
-        json!({"initialized":auth::initialized(&app.db).await?}),
+        json!({"initialized":auth::initialized(&app.db).await?, "brand":app.brand.read().map_err(|_| crate::error::INTERNAL)?.clone()}),
     ))
 }
 async fn setup(

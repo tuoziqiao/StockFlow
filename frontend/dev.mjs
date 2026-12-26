@@ -3,7 +3,22 @@ import { createInterface } from 'node:readline'
 import { createServer } from 'vite'
 
 process.chdir(import.meta.dirname)
-const vite = await createServer({ server: { open: false } })
+let target
+const vite = await createServer({ server: { open: false, proxy: {
+  '/api': {
+    changeOrigin: false,
+    configure(proxy) {
+      const forward = proxy.web.bind(proxy)
+      proxy.web = (req, res, options, ...args) => {
+        if (!target) {
+          res.writeHead(503)
+          return res.end()
+        }
+        return forward(req, res, { ...options, target }, ...args)
+      }
+    },
+  },
+} } })
 try {
   await vite.listen()
   vite.printUrls()
@@ -13,13 +28,14 @@ try {
   })
   // main.rs prints the bound URL after starting Axum.
   const lines = createInterface({ input: backend.stdout })
-  lines.on('line', line => console.log(line))
-  lines.once('line', line => {
-    if (line !== 'http://127.0.0.1:8080') {
-      console.error('Check the backend port. The Vite proxy expects 8080.')
-    } else if (process.env.BROWSER !== 'none') {
-      vite.openBrowser()
-    }
+  let opened = false
+  lines.on('line', line => {
+    console.log(line)
+    if (line === 'stockflow:stopped') target = undefined
+    if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(line)) return
+    target = line
+    if (!opened && process.env.BROWSER !== 'none') vite.openBrowser()
+    opened = true
   })
   process.exitCode = await new Promise((resolve, reject) => {
     backend.once('error', reject)

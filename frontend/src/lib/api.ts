@@ -38,14 +38,14 @@ export async function api<T>(path: string, body?: object, csrf?: string, method 
   return envelope.data as T
 }
 export async function identity() {
-  const { initialized } = await api<{initialized:boolean}>('setup/status')
-  if (!initialized) return { mode: 'setup' as const }
+  const { initialized, brand } = await api<{initialized:boolean,brand?:string}>('setup/status')
+  if (!initialized) return { brand, mode: 'setup' as const }
   try {
-    return { mode: 'signed' as const, user: await api<Identity>('auth/me') }
+    return { brand, mode: 'signed' as const, user: await api<Identity>('auth/me') }
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       cache.removeQueries({ queryKey: ['private'] })
-      return { mode: 'login' as const }
+      return { brand, mode: 'login' as const }
     }
     throw error
   }

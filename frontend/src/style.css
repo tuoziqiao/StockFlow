@@ -12,7 +12,7 @@
   --muted:#b4b7bf; --border:#3b3e46; --accent:#69a9ff; --accent-foreground:#11151b;
   --ok:#8ae4ae; --ok-bg:#17372a; --fail:#ff9ba1; --fail-bg:#432429;
 }
-body {background:var(--app-bg);color:var(--foreground);font:14px/20px system-ui,"Microsoft YaHei",sans-serif}
+body {background:var(--app-bg);color:var(--foreground);font:14px/20px "Noto Sans SC","Source Han Sans SC",sans-serif}
 header,section {background:var(--surface);border:1px solid var(--border)}
 header {height:48px;font-size:16px}
 select {font-size:14px;background:var(--surface)}
@@ -61,7 +61,8 @@ nav a svg {flex:none}
 nav a:hover {background:var(--subtle)}
 nav a[aria-current] {background:var(--selected);color:var(--link);font-weight:600}
 .compact aside nav a span:last-child {display:none}
-dialog {color:var(--foreground);width:240px;height:100dvh;max-height:none;margin:0}
+dialog {color:var(--foreground)}
+.workspace>dialog {width:240px;height:100dvh;max-height:none;margin:0}
 dialog::backdrop {background:rgb(0 0 0 / .32)}
 @media(max-width:767px){
   .workspace,.workspace.compact {display:block}

@@ -29,6 +29,48 @@ pub(super) async fn dashboard(State(app): State<App>, h: HeaderMap) -> Result<Re
     }
     let totals:Vec<_>=totals.into_iter().map(|(unit,v)|json!({"unit":unit,"stock":v[0].to_string(),"incoming":v[1].to_string(),"outgoing":v[2].to_string()})).collect();
     let products:Vec<_>=products.into_iter().map(|((unit,name,id),stock)|json!({"unit":unit,"name":name,"id":id,"stock":stock.to_string()})).collect();
+    let today = movements::today()?;
+    let dates: Vec<String> = (0..30)
+        .rev()
+        .map(|offset| (today - time::Duration::days(offset)).to_string())
+        .collect();
+    let mut daily = BTreeMap::<(String, String), [i128; 2]>::new();
+    let mut product_flow = BTreeMap::<(i64, String, u8), [i128; 2]>::new();
+    let week_start = (today - time::Duration::days(6)).to_string();
+    // Sum in i128 like the dashboard totals, keeping each unit separate.
+    let movements: Vec<(String, String, String, i64, i64)> = sqlx::query_as(
+        "SELECT t.business_date, t.unit_snapshot, t.type, t.quantity, s.product_id
+         FROM inventory_transactions t JOIN product_skus s ON s.id=t.sku_id
+         WHERE business_date BETWEEN ? AND ?",
+    )
+    .bind(&dates[0])
+    .bind(today.to_string())
+    .fetch_all(&mut *tx)
+    .await?;
+    for (date, unit, kind, quantity, product_id) in movements {
+        let direction = if kind == "IN" { 0 } else { 1 };
+        for range in [7, 30] {
+            if range == 7 && date < week_start {
+                continue;
+            }
+            let totals = product_flow.entry((product_id, unit.clone(), range)).or_default();
+            totals[direction] += i128::from(quantity);
+        }
+        let values = daily.entry((date, unit)).or_default();
+        values[direction] += i128::from(quantity);
+    }
+    let daily: Vec<_> = daily
+        .into_iter()
+        .map(|((date, unit), values)| {
+            json!({"date":date,"unit":unit,"incoming":values[0].to_string(),"outgoing":values[1].to_string()})
+        })
+        .collect();
+    let product_flow: Vec<_> = product_flow
+        .into_iter()
+        .map(|((id, unit, range), values)| {
+            json!({"id":id,"unit":unit,"range":range,"incoming":values[0].to_string(),"outgoing":values[1].to_string()})
+        })
+        .collect();
     let mut recent = Vec::new();
     if a.require("transaction.read").is_ok() {
         let rows:Vec<(i64,String,String,String,String,i64,String)>=sqlx::query_as("SELECT id,business_date,product_name_snapshot,specification_snapshot,type,quantity,unit_snapshot FROM inventory_transactions ORDER BY id DESC LIMIT 8").fetch_all(&mut *tx).await?;
@@ -38,7 +80,7 @@ pub(super) async fn dashboard(State(app): State<App>, h: HeaderMap) -> Result<Re
     }
     tx.commit().await?;
     Ok(data(
-        json!({"count":count,"totals":totals,"products":products,"recent":recent}),
+        json!({"count":count,"totals":totals,"products":products,"recent":recent,"dates":dates,"daily":daily,"product_flow":product_flow}),
     ))
 }
 

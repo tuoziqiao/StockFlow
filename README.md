@@ -1,5 +1,9 @@
 # StockFlow 小型仓库管理系统
 
+右键单击 Windows 托盘中的 StockFlow 图标，可查看服务状态和当前地址。选择「停止服务」会保留托盘，选择「启动服务」可重新提供网页访问。「退出 StockFlow」会同时关闭服务和托盘。
+
+在「服务设置」中修改启动端口（默认 8080）和网页品牌名（默认 StockFlow）。保存后刷新网页即可看到新名称。更改端口后先停止服务，再启动服务，按托盘显示的新地址访问。端口被占用时可直接在托盘修改后重试。设置保存在 EXE 同目录的 `config.toml`，保存会重新格式化文件并移除注释。
+
 StockFlow 使用 React、TypeScript、Vite、HeroUI、Tailwind CSS 和 TanStack Table 构建前端，Rust、Axum、Tokio 和 SQLx SQLite 提供本机服务。Release 构建将前端资源和数据库迁移嵌入 Windows x64 EXE。
 
 **当前阶段为 P3，待自测。** 工作台、台账、出入库、冲销、产品规格、账号与角色管理已接入本机 API。参见 [P3 页面与自测说明](docs/P3_REPORT.md) 和 [P2 库存接口](docs/P2_REPORT.md)。当前仅监听本机回环地址。

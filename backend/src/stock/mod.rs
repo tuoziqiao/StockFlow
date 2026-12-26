@@ -2,6 +2,7 @@ mod catalog;
 mod lists;
 mod movements;
 mod overview;
+mod templates;
 use crate::{
     auth::{self, Actor, Tx},
     error::*,
@@ -77,6 +78,11 @@ pub(crate) async fn audit(
 }
 pub fn router() -> Router<App> {
     Router::new()
+        .route(
+            "/api/v1/spec-templates",
+            get(templates::list).post(templates::create),
+        )
+        .route("/api/v1/spec-templates/{id}", patch(templates::edit))
         .route("/api/v1/dashboard", get(overview::dashboard))
         .route(
             "/api/v1/transactions/{id}/reverse",
@@ -90,7 +96,7 @@ pub fn router() -> Router<App> {
         .route("/api/v1/products/{id}", patch(catalog::edit))
         .route(
             "/api/v1/products/{id}/skus",
-            get(lists::skus).post(catalog::add),
+            get(lists::skus).post(catalog::add).patch(catalog::batch),
         )
         .route("/api/v1/skus/{id}", patch(catalog::modify))
         .route("/api/v1/skus/{id}/opening", put(catalog::opening))

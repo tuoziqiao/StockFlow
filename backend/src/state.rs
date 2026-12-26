@@ -11,6 +11,7 @@ pub type App = Arc<State>;
 pub struct State {
     pub db: SqlitePool,
     pub host: String,
+    pub brand: Arc<std::sync::RwLock<String>>,
     pub session: Session,
     pub setup: Arc<Mutex<Option<String>>>,
     pub dummy: String,

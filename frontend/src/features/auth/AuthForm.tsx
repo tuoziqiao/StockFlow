@@ -2,6 +2,8 @@ import { Button, Input } from '@heroui/react'
 import { useRef, useState, type FormEvent } from 'react'
 import { api, describe, replace, type Identity } from '../../lib/api'
 
+import { useBrand } from '../../lib/brand'
+
 type Props = { mode:'setup'|'login'|'password', user?:Identity }
 
 export function AuthForm({mode,user}:Props) {
@@ -12,7 +14,8 @@ export function AuthForm({mode,user}:Props) {
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
   const pending = useRef(false)
-  const title = setup ? '创建管理员' : change ? '修改密码' : '登录 StockFlow'
+  const brand = useBrand()
+  const title = setup ? '创建管理员' : change ? '修改密码' : '登录 ' + brand
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (pending.current) return

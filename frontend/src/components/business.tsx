@@ -105,10 +105,26 @@ export function Editor({title,close,children,user,submit='保存',disabled,dange
     return ()=>{d.close();removeEventListener('beforeunload',warn)}
   },[])
   useEffect(()=>{check()},[children])
-  function cancel(){if(!posting.current&&(!dirty.current||confirm('放弃尚未保存的内容？')))close()}
+  function cancel(){
+    const sheet=dialog.current
+    if(!sheet || posting.current || sheet.inert)return
+    if(dirty.current && !confirm('放弃尚未保存的内容？'))return
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches || !sheet.animate){
+      close()
+      return
+    }
+    sheet.inert=true
+    const exit=sheet.animate([
+      {opacity:1,transform:'scale(1)'},
+      {opacity:0,transform:'scale(.96)'}
+    ],{duration:160,easing:'ease-in',fill:'forwards'})
+    const finish=()=>{if(sheet.isConnected && sheet.open)close()}
+    exit.onfinish=finish
+    exit.oncancel=finish
+  }
   async function save(e:FormEvent<HTMLFormElement>){
     e.preventDefault()
-    if(!prepare||posting.current||disabled||!valid)return
+    if(!prepare||posting.current||dialog.current?.inert||disabled||!valid)return
     const request=prepare(new FormData(e.currentTarget))
     if(request.confirm&&!confirm(request.confirm))return
     posting.current=true;setBusy(true);setError('')

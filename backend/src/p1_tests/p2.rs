@@ -14,6 +14,7 @@ impl Fixture {
         let state = Arc::new(state::State {
             db: db.clone(),
             host: HOST.into(),
+            brand: Default::default(),
             session: config::load(dir.path()).unwrap().session,
             setup: Arc::new(Mutex::new(None)),
             dummy: String::new(),
@@ -384,4 +385,81 @@ async fn p3_role_lifecycle() {
     assert_eq!(f.call("PATCH", &path, payload).await.status(), 200);
     assert_eq!(f.call("DELETE", &path, Value::Null).await.status(), 200);
     f.db.close().await;
+}
+
+#[tokio::test]
+async fn template_copy_is_atomic() {
+    let f = Fixture::new().await;
+    let mut t = json!({"specification":"XL","unit":"件","is_active":true});
+    let id = f.create("spec-templates", t.clone()).await;
+    t["id"] = json!(id);
+    assert_eq!(
+        data(f.call("GET", "spec-templates", Value::Null).await).await,
+        json!([t])
+    );
+    let bad = f
+        .call("POST", "products", json!({"name":"外套","templates":[t,t]}))
+        .await;
+    assert!(!bad.status().is_success());
+    f.create("products", json!({"name":"外套","templates":[t]}))
+        .await;
+    assert_eq!(
+        f.call(
+            "PATCH",
+            &format!("spec-templates/{id}"),
+            json!({"specification":"S","unit":"件","is_active":false})
+        )
+        .await
+        .status(),
+        200
+    );
+    assert_eq!(
+        f.call("POST", "products", json!({"name":"上衣","templates":[t]}))
+            .await
+            .status(),
+        409
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM ledger WHERE specification='XL' AND current_stock=0"
+        )
+        .fetch_one(&f.db)
+        .await
+        .unwrap(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn upgrade_reuses_existing_specs() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = database::open(&dir.path().join("upgrade.db"))
+        .await
+        .unwrap();
+    let migrations = sqlx::migrate!();
+    migrations.run_to(4, &db).await.unwrap();
+    for name in ["A", "B"] {
+        let id = sqlx::query("INSERT INTO products(name,created_at,updated_at) VALUES(?,'x','x')")
+            .bind(name)
+            .execute(&db)
+            .await
+            .unwrap()
+            .last_insert_rowid();
+        sqlx::query("INSERT INTO product_skus(product_id,specification,unit,created_at,updated_at) VALUES(?,'XL','件','x','x')").bind(id).execute(&db).await.unwrap();
+    }
+    migrations.run(&db).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM spec_templates")
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM product_skus")
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+        2
+    );
 }

@@ -38,10 +38,9 @@ async fn fallback(method: Method, uri: Uri) -> Response {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
     let (name, mime, cache) = match path {
-        "/" | "/dashboard" | "/transactions" | "/products" | "/inventory" | "/login" | "/setup"
-        | "/account" | "/settings" | "/users" | "/roles" | "/403" | "/index.html" => {
-            ("index.html", "text/html; charset=utf-8", "no-cache")
-        }
+        "/" | "/dashboard" | "/transactions" | "/products" | "/specifications" | "/inventory"
+        | "/login" | "/setup" | "/account" | "/settings" | "/users" | "/roles" | "/403"
+        | "/index.html" => ("index.html", "text/html; charset=utf-8", "no-cache"),
         "/icon.svg" => ("icon.svg", "image/svg+xml", "no-cache"),
         _ => {
             let Some(file) = path.strip_prefix("/assets/") else {

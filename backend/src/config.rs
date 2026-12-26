@@ -28,28 +28,30 @@ pub fn local_dir(dir: &Path) -> Startup<()> {
     Ok(())
 }
 
-#[derive(Deserialize)]
+#[derive(serde::Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub server: Server,
     pub session: Session,
     backup: Backup,
 }
-#[derive(Deserialize)]
+#[derive(serde::Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Server {
     pub port: u16,
+    #[serde(default = "default_brand")]
+    pub brand: String,
     lan_enabled: bool,
     allowed_hosts: Vec<String>,
     timezone: String,
 }
-#[derive(Deserialize, Clone, Copy)]
+#[derive(serde::Serialize, Deserialize, Clone, Copy)]
 #[serde(deny_unknown_fields)]
 pub struct Session {
     pub idle_minutes: i64,
     pub absolute_hours: i64,
 }
-#[derive(Deserialize)]
+#[derive(serde::Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Backup {
     enabled: bool,
@@ -66,6 +68,7 @@ pub fn load(root: &Path) -> Startup<Config> {
     }
     let cfg: Config =
         toml::from_str(&fs::read_to_string(path)?).map_err(|_| "config.toml 格式或字段错误")?;
+    validate_brand(&cfg.server.brand)?;
     if cfg.server.port == 0
         || cfg.server.lan_enabled
         || !cfg.server.allowed_hosts.is_empty()
@@ -90,4 +93,36 @@ pub fn load(root: &Path) -> Startup<Config> {
         return Err("备份配置无效，定时任务将在 P4 启用".into());
     }
     Ok(cfg)
+}
+
+fn default_brand() -> String {
+    "StockFlow".into()
+}
+
+pub fn validate_brand(value: &str) -> Startup<()> {
+    if value.trim().is_empty() || value.chars().count() > 40 || value.chars().any(char::is_control)
+    {
+        return Err("品牌名称需为 1 至 40 个字符，不能含控制字符".into());
+    }
+    Ok(())
+}
+
+pub fn save(root: &Path, port: u16, brand: &str) -> Startup<()> {
+    validate_brand(brand)?;
+    let mut config = load(root)?;
+    config.server.port = port;
+    config.server.brand = brand.to_owned();
+    let text = toml::to_string_pretty(&config)?;
+    let tmp = root.join(format!("config.{}.tmp", std::process::id()));
+    let mut file = fs::File::create_new(&tmp)?;
+    let result = (|| {
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, root.join("config.toml"))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    Ok(result?)
 }

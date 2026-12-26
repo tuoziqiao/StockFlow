@@ -122,6 +122,7 @@ async fn local_setup_cookie_csrf_rbac_and_revocation() {
     let app = app::router(Arc::new(state::State {
         db: pool.clone(),
         host: HOST.into(),
+        brand: Default::default(),
         session: config::load(dir.path()).unwrap().session,
         setup: Arc::new(Mutex::new(Some(secret.clone()))),
         dummy: auth::hash(&auth::random().unwrap()).unwrap(),

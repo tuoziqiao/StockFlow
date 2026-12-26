@@ -3,6 +3,8 @@ use super::*;
 #[serde(deny_unknown_fields)]
 pub(super) struct NewProduct {
     name: String,
+    #[serde(default)]
+    templates: Vec<templates::Template>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -62,6 +64,7 @@ async fn create_service(app: &App, h: &HeaderMap, p: NewProduct) -> Result<Respo
         json!({"name":name}),
     )
     .await?;
+    apply_templates(&mut tx, &a, id, p.templates).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, data(json!({"id":id}))).into_response())
 }
@@ -126,6 +129,11 @@ pub(super) async fn add(
 async fn add_service(app: &App, h: &HeaderMap, product: i64, s: NewSku) -> Result<Response> {
     let (mut tx, a) = begin(app, h, "product.manage", true).await?;
 
+    let id = insert_sku(&mut tx, &a, product, s).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, data(json!({"id":id}))).into_response())
+}
+async fn insert_sku(tx: &mut Tx<'_>, a: &Actor, product: i64, s: NewSku) -> Result<i64> {
     if s.opening_stock.is_some() {
         a.require("inventory.opening")?
     }
@@ -135,7 +143,7 @@ async fn add_service(app: &App, h: &HeaderMap, product: i64, s: NewSku) -> Resul
     }
     if !sqlx::query_scalar::<_, bool>("SELECT is_active FROM products WHERE id=?")
         .bind(product)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?
         .ok_or(MISSING)?
     {
@@ -143,11 +151,11 @@ async fn add_service(app: &App, h: &HeaderMap, product: i64, s: NewSku) -> Resul
     }
     let date = auth::now()?;
     let id=sqlx::query("INSERT INTO product_skus(product_id,specification,unit,remark,created_at,updated_at) VALUES(?,?,?,?,?,?)")
-        .bind(product).bind(clean(&s.specification,0,100)?).bind(clean(&s.unit,1,20)?).bind(clean(&s.remark,0,500)?).bind(&date).bind(&date).execute(&mut *tx).await?.last_insert_rowid();
-    sqlx::query("INSERT INTO inventory_balances(sku_id,opening_stock,current_stock,updated_at) VALUES(?,?,?,?)").bind(id).bind(qty).bind(qty).bind(date).execute(&mut *tx).await?;
+        .bind(product).bind(clean(&s.specification,0,100)?).bind(clean(&s.unit,1,20)?).bind(clean(&s.remark,0,500)?).bind(&date).bind(&date).execute(&mut **tx).await?.last_insert_rowid();
+    sqlx::query("INSERT INTO inventory_balances(sku_id,opening_stock,current_stock,updated_at) VALUES(?,?,?,?)").bind(id).bind(qty).bind(qty).bind(date).execute(&mut **tx).await?;
     audit(
-        &mut tx,
-        &a,
+        tx,
+        a,
         "sku.create",
         "sku",
         id,
@@ -156,8 +164,8 @@ async fn add_service(app: &App, h: &HeaderMap, product: i64, s: NewSku) -> Resul
     .await?;
     if s.opening_stock.is_some() {
         audit(
-            &mut tx,
-            &a,
+            tx,
+            a,
             "inventory.opening",
             "sku",
             id,
@@ -165,8 +173,7 @@ async fn add_service(app: &App, h: &HeaderMap, product: i64, s: NewSku) -> Resul
         )
         .await?
     }
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, data(json!({"id":id}))).into_response())
+    Ok(id)
 }
 pub(super) async fn modify(
     State(app): State<App>,
@@ -179,30 +186,7 @@ pub(super) async fn modify(
 async fn modify_service(app: &App, h: &HeaderMap, id: i64, s: Sku) -> Result<Response> {
     let (mut tx, a) = begin(app, h, "product.manage", true).await?;
 
-    reconcile(&mut tx, id).await?;
-    let (spec,unit,note,enabled,locked,qty,parent):(String,String,String,bool,bool,i64,bool)=sqlx::query_as("SELECT l.specification,l.unit,l.remark,l.is_active,l.locked,l.current_stock,p.is_active FROM ledger l JOIN products p ON p.id=l.product_id WHERE l.id=?").bind(id).fetch_optional(&mut *tx).await?.ok_or(MISSING)?;
-    let new_spec = clean(s.specification.as_deref().unwrap_or(&spec), 0, 100)?;
-    let new_unit = clean(s.unit.as_deref().unwrap_or(&unit), 1, 20)?;
-    if locked && (spec != new_spec || unit != new_unit) {
-        return Err(LOCKED);
-    }
-    let active = s.is_active.unwrap_or(enabled);
-    if active && !parent {
-        return Err(DISABLED);
-    }
-    if !active && qty != 0 {
-        return Err(NONZERO);
-    }
-    sqlx::query("UPDATE product_skus SET specification=?,unit=?,remark=?,is_active=?,updated_at=? WHERE id=?").bind(new_spec).bind(new_unit).bind(clean(s.remark.as_deref().unwrap_or(&note),0,500)?).bind(active).bind(auth::now()?).bind(id).execute(&mut *tx).await?;
-    audit(
-        &mut tx,
-        &a,
-        "sku.edit",
-        "sku",
-        id,
-        json!({"is_active":active,"specification":new_spec,"unit":new_unit}),
-    )
-    .await?;
+    update_sku(&mut tx, &a, id, s).await?;
     tx.commit().await?;
     Ok(data(json!({"id":id})))
 }
@@ -245,4 +229,112 @@ async fn opening_service(app: &App, h: &HeaderMap, id: i64, qty: Opening) -> Res
     .await?;
     tx.commit().await?;
     Ok(data(json!({"sku_id":id,"current_stock":qty})))
+}
+
+async fn apply_templates(
+    tx: &mut Tx<'_>,
+    a: &Actor,
+    id: i64,
+    items: Vec<templates::Template>,
+) -> Result<()> {
+    for t in items {
+        templates::validate(tx, &t).await?;
+        insert_sku(
+            tx,
+            a,
+            id,
+            NewSku {
+                specification: t.specification,
+                unit: t.unit,
+                remark: String::new(),
+                opening_stock: None,
+            },
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+async fn update_sku(tx: &mut Tx<'_>, a: &Actor, id: i64, s: Sku) -> Result<()> {
+    reconcile(tx, id).await?;
+    let (spec,unit,note,enabled,locked,qty,parent):(String,String,String,bool,bool,i64,bool)=sqlx::query_as("SELECT l.specification,l.unit,l.remark,l.is_active,l.locked,l.current_stock,p.is_active FROM ledger l JOIN products p ON p.id=l.product_id WHERE l.id=?").bind(id).fetch_optional(&mut **tx).await?.ok_or(MISSING)?;
+    let new_spec = clean(s.specification.as_deref().unwrap_or(&spec), 0, 100)?;
+    let new_unit = clean(s.unit.as_deref().unwrap_or(&unit), 1, 20)?;
+    if locked && (spec != new_spec || unit != new_unit) {
+        return Err(LOCKED);
+    }
+    let active = s.is_active.unwrap_or(enabled);
+    if active && !parent {
+        return Err(DISABLED);
+    }
+    if !active && qty != 0 {
+        return Err(NONZERO);
+    }
+    sqlx::query("UPDATE product_skus SET specification=?,unit=?,remark=?,is_active=?,updated_at=? WHERE id=?").bind(new_spec).bind(new_unit).bind(clean(s.remark.as_deref().unwrap_or(&note),0,500)?).bind(active).bind(auth::now()?).bind(id).execute(&mut **tx).await?;
+    audit(
+        tx,
+        a,
+        "sku.edit",
+        "sku",
+        id,
+        json!({"is_active":active,"specification":new_spec,"unit":new_unit}),
+    )
+    .await?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Batch {
+    templates: Vec<templates::Template>,
+    changes: Vec<StatusChange>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StatusChange {
+    id: i64,
+    specification: String,
+    unit: String,
+    is_active: bool,
+}
+
+pub(super) async fn batch(
+    State(app): State<App>,
+    h: HeaderMap,
+    Path(product): Path<i64>,
+    input: Input<Batch>,
+) -> Result<Response> {
+    batch_service(&app, &h, product, body(input)?).await
+}
+
+// Only update explicitly changed rows. Stale selections roll back the entire batch.
+async fn batch_service(app: &App, h: &HeaderMap, product: i64, batch: Batch) -> Result<Response> {
+    let (mut tx, a) = begin(app, h, "product.manage", true).await?;
+    if batch.templates.is_empty() && batch.changes.is_empty() {
+        return Err(INVALID);
+    }
+    for change in batch.changes {
+        let matches = sqlx::query("SELECT 1 FROM product_skus WHERE id=? AND product_id=? AND specification=? AND unit=? AND is_active<>?")
+            .bind(change.id)
+            .bind(product)
+            .bind(change.specification)
+            .bind(change.unit)
+            .bind(change.is_active)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if matches.is_none() {
+            return Err(ApiError(StatusCode::CONFLICT, "SKU_CHANGED", "产品规格已变更，请刷新后重新选择"));
+        }
+        let status = Sku {
+            specification: None,
+            unit: None,
+            remark: None,
+            is_active: Some(change.is_active),
+        };
+        update_sku(&mut tx, &a, change.id, status).await?;
+    }
+    apply_templates(&mut tx, &a, product, batch.templates).await?;
+    tx.commit().await?;
+    Ok(data(json!({"id":product})))
 }

@@ -4,6 +4,7 @@ use sqlx::{QueryBuilder, Sqlite};
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Filters {
+    by_product: Option<bool>,
     page: Option<u32>,
     page_size: Option<u32>,
     q: Option<String>,
@@ -66,9 +67,27 @@ fn filtered(
     id: Option<i64>,
     count: bool,
 ) -> Result<QueryBuilder<Sqlite>> {
+    let grouped = f.by_product.unwrap_or(false);
+    if grouped && (source != Source::Inventory || id.is_some()) {
+        return Err(INVALID);
+    }
     let mut b = QueryBuilder::new("SELECT ");
-    b.push(if count { "count(*)" } else { source.fields() })
-        .push(" FROM ")
+    if grouped && count {
+        b.push("count(DISTINCT product_id)");
+    } else if grouped {
+        // Rank after filtering so a product never straddles two pages.
+        b.push("* FROM (SELECT ").push(source.fields());
+        if f.sort.as_deref().unwrap_or("product_name") == "product_name"
+            && f.order.as_deref() == Some("desc")
+        {
+            b.push(", dense_rank() OVER (ORDER BY product_name DESC, product_id) AS product_rank");
+        } else {
+            b.push(", dense_rank() OVER (ORDER BY product_name, product_id) AS product_rank");
+        }
+    } else {
+        b.push(if count { "count(*)" } else { source.fields() });
+    }
+    b.push(" FROM ")
         .push(source.table())
         .push(" WHERE 1=1");
     if let Some(n) = id {
@@ -219,16 +238,29 @@ async fn list(
         .fetch_one(&mut *tx)
         .await?;
     let mut query = filtered(source, &f, id, false)?;
-    query
-        .push(" ORDER BY ")
-        .push(column)
-        .push(direction)
-        .push(",id")
-        .push(direction)
-        .push(" LIMIT ")
-        .push_bind(i64::from(size))
-        .push(" OFFSET ")
-        .push_bind(i64::from(page - 1) * i64::from(size));
+    let offset = i64::from(page - 1) * i64::from(size);
+    if f.by_product.unwrap_or(false) {
+        query
+            .push(") WHERE product_rank BETWEEN ")
+            .push_bind(offset + 1)
+            .push(" AND ")
+            .push_bind(offset + i64::from(size))
+            .push(" ORDER BY product_rank, ")
+            .push(column)
+            .push(direction)
+            .push(", specification, id");
+    } else {
+        query
+            .push(" ORDER BY ")
+            .push(column)
+            .push(direction)
+            .push(",id")
+            .push(direction)
+            .push(" LIMIT ")
+            .push_bind(i64::from(size))
+            .push(" OFFSET ")
+            .push_bind(offset);
+    }
     let rows = query.build().fetch_all(&mut *tx).await?;
     tx.commit().await?;
     let mut items = Vec::new();

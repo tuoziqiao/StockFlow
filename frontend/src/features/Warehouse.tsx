@@ -1,16 +1,19 @@
+import { InventoryCards } from './InventoryCards'
+import { ProductFlow,type Flow } from './ProductFlow'
+import { DailyTrend,type TrendData } from './DailyTrend'
 import { Button } from '@heroui/react'
 import { useState } from 'react'
 import { Editor,Field,Grid,Search,num,retry,text,useData,useFilters,type Col,type Page,type UserProps } from '../components/business'
 
 export type Sku={id:number,product_id:number,product_name:string,specification:string,unit:string,remark:string,is_active:boolean,locked:boolean,current_stock:number,opening_stock:number,total_in:number,total_out:number}
 type Tx={id:number,sku_id:number,product_name:string,specification:string,unit:string,remark:string,business_date:string,type:'IN'|'OUT',quantity:number,handler_name:string,counterparty:string,reverses_id:number|null,reversed_by:number|null,reversal_reason:string,balance_after:number,business_no:string}
-type Summary={count:number,totals:{unit:string,stock:string,incoming:string,outgoing:string}[],products:{id:number,name:string,unit:string,stock:string}[],recent:{id:number,date:string,name:string,spec:string,quantity:number,type:string,unit:string}[]}
+type Summary=TrendData & {product_flow:Flow[],count:number,totals:{unit:string,stock:string,incoming:string,outgoing:string}[],products:{id:number,name:string,unit:string,stock:string}[],recent:{id:number,date:string,name:string,spec:string,quantity:number,type:string,unit:string}[]}
 export function Clip({value}:{value:string}){return <span className="clip" title={value}>{value||'—'}</span>}
 function Kind({kind}:{kind:string}){return <span className={kind==='IN'?'good':'out'}>{kind==='IN'?'入库':'出库'}</span>}
 function Metrics({summary}:{summary:Summary}){
   return <div className="metrics">
     {([['stock','当前库存'],['incoming','累计入库'],['outgoing','累计出库']] as const).map(([k,label])=>
-      <section key={k} className={k}><p>{label}</p>{summary.totals.length?summary.totals.map(t=><b key={t.unit}>{num(t[k])} <small>{t.unit}</small></b>):<b>—</b>}</section>)}
+      <section key={k} className={k}><p>{label}</p>{summary.totals.length?summary.totals.map(t=><b key={JSON.stringify([t.unit,t[k]])}>{num(t[k])} <small>{t.unit}</small></b>):<b>—</b>}</section>)}
     <section><p>规格总数</p><b>{num(summary.count)} <small>SKU</small></b></section>
   </div>
 }
@@ -24,8 +27,10 @@ export function Dashboard({user}:UserProps){
   const maxima=new Map<string,number>()
   for(const p of products)maxima.set(p.unit,Math.max(1,Number(p.stock),maxima.get(p.unit)??0))
   return <>
-    <div className="heading"><h1>工作台</h1><Button variant="secondary" isDisabled={result.isFetching} onPress={()=>{void result.refetch()}}>刷新</Button></div>
+    <div className="heading"><h1>工作台</h1><Button variant="secondary" className="refresh" aria-busy={result.isFetching} isDisabled={result.isFetching} onPress={()=>{void result.refetch()}}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg>刷新</Button></div>
     <Metrics summary={result.data}/>
+    {result.data.dates&&result.data.daily&&<DailyTrend dates={result.data.dates} daily={result.data.daily} units={result.data.totals.map(t=>t.unit)}/>}
+    {result.data.product_flow&&<ProductFlow products={products} flows={result.data.product_flow} units={result.data.totals.map(t=>t.unit)}/>}
     <div className="overview">
       <section><h2>产品库存分布 {inventory&&<a href="/inventory">查看台账 →</a>}</h2>
         {!products.length&&<div className="empty">暂无库存记录 {user.permissions.includes('product.manage')&&<a href="/products">添加产品</a>}</div>}
@@ -42,29 +47,11 @@ export function Dashboard({user}:UserProps){
   </>
 }
 export function Inventory({user}:UserProps){
-  const filters=useFilters()
-  const {params,update}=filters
-  const result=useData<Page<Sku>>('inventory?'+params)
   const summary=useData<Summary>('dashboard',user.permissions.includes('dashboard.read'))
-  const cols:Col<Sku>[]=[
-    {key:'product_name',title:'产品名称',sort:true,render:r=>user.permissions.includes('transaction.read')?<a href={'/transactions?sku_id='+r.id}><Clip value={r.product_name}/></a>:<Clip value={r.product_name}/>},
-    {key:'specification',title:'规格型号',sort:true,render:r=><Clip value={r.specification}/>},
-    {key:'unit',title:'单位',render:r=>r.unit},
-    {key:'opening_stock',title:'期初库存',sort:true,numeric:true,render:r=>num(r.opening_stock)},
-    {key:'total_in',title:'累计入库数',sort:true,numeric:true,render:r=>num(r.total_in)},
-    {key:'total_out',title:'累计出库数',sort:true,numeric:true,render:r=>num(r.total_out)},
-    {key:'current_stock',title:'当前库存数',sort:true,numeric:true,render:r=><strong>{num(r.current_stock)}</strong>},
-    {key:'remark',title:'备注',render:r=><Clip value={r.remark}/>}
-  ]
   return <><div className="heading"><h1>库存台账</h1>{summary.data&&<p>全仓汇总 · 按单位统计</p>}</div>
     {summary.data&&<Metrics summary={summary.data}/>}
     {summary.isError&&retry(summary.error,summary.refetch)}
-    <Grid label="库存台账" filters={filters} result={result} cols={cols} tools={<>
-      <Search filters={filters}/>
-      <input placeholder="精确规格" aria-label="规格型号" value={params.get('specification')??''} onChange={e=>update({specification:e.target.value})}/>
-      <select aria-label="状态" value={params.get('is_active')??''} onChange={e=>update({is_active:e.target.value})}><option value="">全部状态</option><option value="true">启用</option><option value="false">停用</option></select>
-      {params.has('product_id')&&<span>产品 #{params.get('product_id')}</span>}
-    </>} empty={user.permissions.includes('product.manage')&&<a href="/products">添加产品</a>}/>
+    <InventoryCards user={user}/>
   </>
 }
 
@@ -94,7 +81,7 @@ function Registration({user,kind,close}:UserProps&{kind:Mode,close:()=>void}){
       <label>规格型号<select required disabled={!matches.length} value={selected?.id??''} onChange={e=>setSku(e.target.value)}>
         <option value="">请选择规格</option>{matches.map(s=><option value={s.id} key={s.id}>{s.specification||'无规格'}</option>)}</select></label>
       <label>数量 {selected&&'（'+selected.unit+'）'}<input required type="number" min="1" max="1000000000" step="1" value={qty} onChange={e=>setQty(e.target.value)}/></label>
-      {selected&&<div className="preview">当前库存 <b>{num(selected.current_stock)}</b> → 预计 <b>{balance??'—'}</b> {selected.unit}<p>以提交时的库存为准</p></div>}
+      {selected&&<div className="preview">当前库存 <b>{num(selected.current_stock)}</b> → 预计 <b key={balance}>{balance??'—'}</b> {selected.unit}<p>以提交时的库存为准</p></div>}
       {invalid&&<div role="alert">{inbound?'超出库存上限':'库存不足，可用 '+selected?.current_stock}</div>}
       <label>往来单位（选填）<input list="parties" name="party" maxLength={200}/></label>
       <datalist id="parties">{options.data.parties.map(p=><option key={p} value={p}/>)}</datalist>

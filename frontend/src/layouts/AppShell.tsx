@@ -1,38 +1,28 @@
+import { Specifications } from '../features/Specifications'
 import { Button } from '@heroui/react'
 import { Dashboard, Inventory, Transactions } from '../features/Warehouse'
 import { Products } from '../features/Products'
 import { Users, Roles } from '../features/Administration'
 import { Notice, useData, retry } from '../components/business'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { api, describe, replace, type Identity } from '../lib/api'
 import { AuthForm } from '../features/auth/AuthForm'
 import { Health } from '../Health'
 
-export function Theme() {
-  const [theme,setTheme] = useState(localStorage.getItem('theme') ?? 'system')
-  useEffect(()=>{
-    const media = matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => document.documentElement.className =
-      (theme==='system'?media.matches:theme==='dark') ? 'dark' : 'light'
-    apply()
-    localStorage.setItem('theme',theme)
-    media.addEventListener('change',apply)
-    return ()=>media.removeEventListener('change',apply)
-  },[theme])
-  return <select aria-label="外观" value={theme} onChange={e=>setTheme(e.target.value)}>
-    <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
-  </select>
-}
+import { useBrand } from '../lib/brand'
+import { Theme } from './Appearance'
 
 export function Brand() {
-  return <strong className="brand"><img src="/icon.svg" width="24" alt=""/>StockFlow</strong>
+  const name = useBrand()
+  return <strong className="brand" title={name}><img src="/icon.svg" width="24" alt=""/><span className="truncate">{name}</span></strong>
 }
 
 const business=[
   {path:'/dashboard',title:'工作台',permission:'dashboard.read',icon:'M3 3h7v9H3zM14 3h7v5h-7zM3 16h7v5H3zM14 12h7v9h-7z',Page:Dashboard},
   {path:'/inventory',title:'库存台账',permission:'inventory.read',icon:'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M8 5l9 5',Page:Inventory},
   {path:'/transactions',title:'出入库登记',permission:'transaction.read',icon:'M3 7h17l-4-4M21 17H4l4 4',Page:Transactions},
-  {path:'/products',title:'产品管理',permission:'product.read',icon:'M3 3h9l10 10-9 9L3 12zM7 7h2v2H7z',Page:Products}
+  {path:'/products',title:'产品管理',permission:'product.read',icon:'M3 3h9l10 10-9 9L3 12zM7 7h2v2H7z',Page:Products},
+  {path:'/specifications',title:'规格管理',permission:'product.manage',icon:'M4 5h16v5H4zM4 14h16v5H4z',Page:Specifications}
 ]
 export function landing(user:Identity){
   if(user.must_change_password)return '/account'
@@ -79,7 +69,7 @@ export function AppShell({user,path:requested}:{user:Identity,path:string}) {
         <Button variant="ghost" aria-label="切换导航" onPress={()=>{
           if(matchMedia('(max-width:767px)').matches)drawer.current?.showModal()
           else setCollapsed(!collapsed)
-        }}>☰</Button>
+        }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></Button>
         <span className="truncate text-sm"><span className="hidden sm:inline">仓库管理　/　</span>{current?.title??'无权访问'}</span>
         <div className="ml-auto"><Theme/></div>
         <a href="/account" className="hidden sm:block truncate max-w-40 text-sm">{user.display_name}</a>
