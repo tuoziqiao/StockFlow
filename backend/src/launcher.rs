@@ -204,13 +204,29 @@ pub fn run(
                 restarting = false;
                 refresh(service, &config.server)?;
             }
+            // 停止期间保留打开请求，等旧服务释放端口后再消费。
             if !restarting
+                && service
+                    .running
+                    .as_ref()
+                    .is_none_or(|r| r.shutdown.is_some())
                 && let Some(listener) = &activation
-                && let Some(r) = service.running.as_ref().filter(|r| r.shutdown.is_some())
                 && listener.pending()
-                && let Err(e) = std::process::Command::new(&explorer).arg(&r.url).spawn()
             {
-                report(&config.server.brand, &format!("打开浏览器失败：{e}"));
+                if service.running.is_none() {
+                    if let Err(e) = service.start(&config.server, testing) {
+                        report(
+                            &config.server.brand,
+                            &format!("无法启动端口 {}：{e}", config.server.port),
+                        );
+                    }
+                    refresh(service, &config.server)?;
+                }
+                if let Some(r) = &service.running
+                    && let Err(e) = std::process::Command::new(&explorer).arg(&r.url).spawn()
+                {
+                    report(&config.server.brand, &format!("打开浏览器失败：{e}"));
+                }
             }
             let mut quitting = false;
             for event in MenuEvent::receiver().try_iter() {
