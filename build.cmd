@@ -8,6 +8,6 @@ pushd "%~dp0" || exit /b 1
 "%build_shell%" -NoProfile -File ".\scripts\build.ps1" -StaticCrt
 set "build_exit=%errorlevel%"
 popd
-if "%build_exit%"=="0" echo Built release\p3\StockFlow.exe
+if "%build_exit%"=="0" echo Built release\StockFlow-Setup.exe
 if /i not "%~1"=="--no-pause" pause
 exit /b %build_exit%

@@ -5,5 +5,8 @@ fn main() -> std::io::Result<()> {
     if !html.contains("/assets/") {
         return Err(std::io::Error::other("请先运行 npm run build"));
     }
-    Ok(())
+    println!("cargo:rerun-if-changed=jht.ico");
+    winresource::WindowsResource::new()
+        .set_icon("jht.ico")
+        .compile()
 }

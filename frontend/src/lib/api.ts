@@ -16,7 +16,7 @@ export const cache = new QueryClient({
   defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
 })
 export function describe(error: unknown) {
-  return error instanceof ApiError ? error.message : '无法连接本机服务，请检查服务状态后重试'
+  return error instanceof ApiError ? error.message : '无法连接服务，请检查服务状态后重试'
 }
 export async function api<T>(path: string, body?: object, csrf?: string, method = body ? 'POST' : 'GET', key?:string): Promise<T> {
   const response = await fetch('/api/v1/' + path, {

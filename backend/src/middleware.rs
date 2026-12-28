@@ -21,7 +21,11 @@ pub struct LanEnabled;
 pub struct LanHost(pub String);
 
 pub fn authority(ip: std::net::Ipv4Addr, port: u16) -> String {
-    if port == 80 { ip.to_string() } else { format!("{ip}:{port}") }
+    if port == 80 {
+        ip.to_string()
+    } else {
+        format!("{ip}:{port}")
+    }
 }
 
 pub async fn guard(

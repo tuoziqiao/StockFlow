@@ -1,21 +1,28 @@
 # StockFlow 小型仓库管理系统
 
-右键单击 Windows 托盘中的 StockFlow 图标，可查看服务状态和当前地址。选择「停止服务」会保留托盘，选择「启动服务」可重新提供网页访问。「退出 StockFlow」会同时关闭服务和托盘。
+全新安装后，默认品牌名为「仓库管理平台」。从桌面快捷方式启动后，右键单击 Windows 托盘图标，选择「打开管理系统」。首次创建管理员须在安装主机上完成。
 
-在「服务设置」中修改启动端口（默认 8080）和网页品牌名（默认仓库管理平台）。保存后刷新网页即可看到新名称。更改端口后先停止服务，再启动服务，按托盘显示的新地址访问。端口被占用时可直接在托盘修改后重试。设置保存在 EXE 同目录的 `config.toml`，保存会重新格式化文件并移除注释。
+## 局域网访问
+
+1. 在主机托盘打开「服务设置」，勾选「允许可信局域网内的设备访问」。确认本机 IPv4 与当前使用的 Wi-Fi 或以太网网卡一致。多网卡或无法自动识别时，用 `ipconfig` 查看并填写正确的私有 IPv4。
+2. 保存并确认 HTTP 明文传输提示。运行中的服务会自动重启。右键托盘选择「复制局域网地址」，例如 `http://192.168.1.100:8080`，在同一局域网的其他设备上用浏览器打开。客户端无需安装软件。
+3. 若其他设备无法连接，请在主机上确认 Windows 防火墙允许该程序在专用网络上接收本地子网对所选 TCP 端口的访问。详见[网络设置](BUILD_AND_DEPLOYMENT.md#防火墙和网络)。主机 IP 变化后请更新服务设置。
+4. 取消勾选并保存即可关闭局域网访问。本机仍可用 `http://127.0.0.1:8080`（默认端口）访问。服务已停止时需手动启动。
+
+「服务设置」也可修改端口和品牌名。品牌名保存后刷新网页即可看到变化。升级时保留原有 `config.toml` 及数据库。
 
 StockFlow 使用 React、TypeScript、Vite、HeroUI、Tailwind CSS 和 TanStack Table 构建前端，Rust、Axum、Tokio 和 SQLx SQLite 提供本机服务。Release 构建将前端资源和数据库迁移嵌入 Windows x64 EXE。
 
-**当前阶段为 P3，待自测。** 工作台、台账、出入库、冲销、产品规格、账号与角色管理已接入本机 API。参见 [P3 页面与自测说明](docs/P3_REPORT.md) 和 [P2 库存接口](docs/P2_REPORT.md)。当前仅监听本机回环地址。
+**当前阶段为 P3，待自测。** 工作台、台账、出入库、冲销、产品规格、账号与角色管理已接入本机 API。参见 [P3 页面与自测说明](docs/P3_REPORT.md) 和 [P2 库存接口](docs/P2_REPORT.md)。默认仅本机访问，可按上方步骤启用局域网。
 
 | 目标 | 操作 |
 |---|---|
 | 一键联调 | 双击 [dev.cmd](dev.cmd) 或运行 `.\dev.cmd` |
 | 调试 Rust 或查看构建后的页面 | [单终端调试](#单终端调试)，浏览器打开 http://127.0.0.1:8080/ |
-| 生成 Windows 单 EXE | 双击 [build.cmd](build.cmd) 或运行 `.\build.cmd` |
+| 生成 Windows 安装包 | 双击 [build.cmd](build.cmd) 或运行 `.\build.cmd` |
 | 验证打包结果 | [冒烟测试](#冒烟测试)，运行 `./scripts/smoke.ps1` |
 
-安装下方开发工具后，`dev.cmd` 会在缺少 Vite 时安装依赖，在缺少 dist 首页时构建前端，再启动 Vite 和 Rust Debug 服务。后端就绪后自动打开 http://127.0.0.1:5173/ 。前端支持热更新。修改 Rust 后，从托盘选择「退出 StockFlow」即可同时停止两端，再双击启动。依赖清单变更后请重新执行下方首次准备步骤。需要分别控制两个服务时，可使用[双终端联调](#双终端联调)。
+安装下方开发工具后，`dev.cmd` 会在缺少 Vite 时安装依赖，在缺少 dist 首页时构建前端，再启动 Vite 和 Rust Debug 服务。后端就绪后自动打开 http://127.0.0.1:5173/ 。前端支持热更新。修改 Rust 后，从托盘选择「退出仓库管理平台」即可同时停止两端，再双击启动。依赖清单变更后请重新执行下方首次准备步骤。需要分别控制两个服务时，可使用[双终端联调](#双终端联调)。
 
 ## 开发环境
 
@@ -31,6 +38,8 @@ Set-Location -LiteralPath 'C:\MyProj.Demo\小型仓库管理系统'
 - Rustup 和 Windows MSVC 工具链。项目通过 [rust-toolchain.toml](rust-toolchain.toml) 固定 Rust 1.100.1。
 - Visual Studio 或 Build Tools，选择「使用 C++ 的桌面开发」，包括 x64 MSVC 工具集和 Windows SDK。
 - 运行浏览器冒烟测试还需要 Microsoft Edge 和可用的 Windows 桌面托盘。
+
+打包机需安装 NSIS 3。脚本依次查找环境变量 `MAKENSIS` 指定的完整路径、常用安装目录和 PATH 中的 `makensis.exe`。自定义路径示例为 `$env:MAKENSIS = "D:\NSIS\makensis.exe"`。
 
 检查环境，缺少指定 Rust 版本时执行下方安装命令。
 
@@ -74,7 +83,7 @@ npm.cmd --prefix frontend run dev
 打开 **http://127.0.0.1:5173/**。Vite 将 `/api` 转发到 `http://127.0.0.1:8080`。请使用 `127.0.0.1`，不要换成 `localhost`。后端仅在 Debug 构建带 `--dev` 时接受 Vite 的 Host 和 Origin。
 
 - 修改 React、TypeScript 或 CSS 后查看 5173 页面。8080 提供上次构建的 dist，不会跟随 Vite 热更新。
-- 修改 Rust 后，从托盘选择「退出 StockFlow」，再重跑终端 A 的命令。终端 B 可保持运行。
+- 修改 Rust 后，从托盘选择「退出仓库管理平台」，再重跑终端 A 的命令。终端 B 可保持运行。
 - 停止前端时，在终端 B 按 `Ctrl+C`。关闭浏览器不会停止后端。
 
 ## 单终端调试
@@ -98,16 +107,16 @@ cargo build --manifest-path backend/Cargo.toml --locked
 ## 首次登录与数据位置
 
 1. 打开对应的本机页面。首次运行会显示「创建管理员」。
-2. 右键 Windows 系统托盘中的 StockFlow 图标，选择「查看本机初始化码」。输入本次启动生成的 32 位初始化码。
-3. 填写登录账号、展示名和 12 至 128 个字符的密码，创建管理员后登录。系统没有默认账号密码。初始化前重启程序会更换初始化码。
+2. 右键系统托盘图标，选择「复制本机初始密码」，在创建管理员页面粘贴 32 位一次性初始化码。
+3. 填写登录账号、展示名和 6 至 128 个字符的密码，创建管理员后登录。系统没有默认账号密码。初始化前重启程序会更换初始化码。
 
 配置、日志和数据库都以 **EXE 所在目录** 为基准。默认路径如下。
 
-| 文件 | Debug 调试 | 脚本打包后运行 |
+| 文件 | Debug 调试 | 安装版（相对安装目录） |
 |---|---|---|
-| 配置 | `backend/target/debug/config.toml` | `release/p3/config.toml` |
-| 数据库 | `backend/target/debug/data/stockflow.db` | `release/p3/data/stockflow.db` |
-| 运行日志 | `backend/target/debug/logs/stockflow.log` | `release/p3/logs/stockflow.log` |
+| 配置 | `backend/target/debug/config.toml` | `config.toml` |
+| 数据库 | `backend/target/debug/data/stockflow.db` | `data/stockflow.db` |
+| 运行日志 | `backend/target/debug/logs/stockflow.log` | `logs/stockflow.log` |
 
 两个目录默认使用独立数据库，因此可能需要分别初始化。**执行 `cargo clean` 会删除默认 target 目录中的调试数据。** 重要数据请先停服并完整备份。不要将活动数据库放在共享盘或云同步目录中。
 
@@ -119,20 +128,11 @@ cargo build --manifest-path backend/Cargo.toml --locked
 .\build.cmd
 ```
 
-[build.ps1](scripts/build.ps1) 会依次执行前端依赖安装、lint、类型检查、单测和生产构建，然后执行 Rust 格式检查、`cargo check`、Clippy、测试和 x64 MSVC Release 构建。任一步失败都会中止。成功后脚本会复制 EXE 并打印 SHA-256。
+[build.ps1](scripts/build.ps1) 会依次执行前端依赖安装、lint、类型检查、单测和生产构建，然后执行 Rust 格式检查、`cargo check`、Clippy、测试和 x64 MSVC Release 构建。任一步失败都会中止。通过后调用 NSIS 3 生成 **`release\StockFlow-Setup.exe`** 并打印安装包 SHA-256。
 
-- **目标文件**为 `release\p3\StockFlow.exe`。
-- `-StaticCrt` 请求静态链接 MSVC 运行库，建议用于单 EXE 验收。省略该参数会使用工具链默认链接方式，可能依赖额外的 VC 运行库。
-- 当前脚本包含检查和测试。P3 尚未通过干净 Windows 环境验收。
+将安装包复制到主机并双击安装。默认安装在当前用户的 `%LOCALAPPDATA%\Programs\StockFlow`，同时创建桌面和开始菜单快捷方式。安装完成后可选择启动。安装包仅包含程序文件，配置和数据库在首次启动时创建。
 
-打包成功后可查看校验值并启动程序。
-
-```powershell
-Get-FileHash -LiteralPath .\release\p3\StockFlow.exe -Algorithm SHA256
-Start-Process -FilePath .\release\p3\StockFlow.exe
-```
-
-打开 http://127.0.0.1:8080/ 即可访问。全新试用时，可将 EXE 单独复制到本地可写目录再运行。升级已有实例时，请先按[部署与维护指导](BUILD_AND_DEPLOYMENT.md)停服、备份并保留原数据目录。
+升级前从托盘退出并备份数据，使用同一 Windows 账号安装到原目录。卸载保留运行时产生的数据。原便携版的数据位于旧 EXE 旁，安装器不会自动迁移。
 
 ## 冒烟测试
 
@@ -142,7 +142,7 @@ Start-Process -FilePath .\release\p3\StockFlow.exe
 ./scripts/smoke.ps1
 ```
 
-[smoke.ps1](scripts/smoke.ps1) 将 EXE 复制到独立测试目录，临时重命名 dist，使用随机回环端口启动服务并打开 Edge。**需在 3 分钟内通过测试实例的托盘查看初始化码，关闭提示框后将码输入浏览器首栏。** 其余测试账号和密码由脚本填写。测试结束后脚本会尝试退出服务并恢复 dist。
+[smoke.ps1](scripts/smoke.ps1) 将 EXE 复制到独立测试目录，临时重命名 dist，使用随机回环端口启动服务并打开 Edge。**需在 3 分钟内在测试实例的托盘选择「复制本机初始密码」，粘贴到浏览器首栏。** 其余测试账号和密码由脚本填写。测试结束后脚本会尝试退出服务并恢复 dist。
 
 ## 常见问题
 

@@ -1,8 +1,8 @@
-use std::net::{Ipv4Addr, UdpSocket};
 use crate::config::{self, Startup};
+use std::net::{Ipv4Addr, UdpSocket};
 use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
 
-pub(super) fn wide(s: &str) -> Vec<u16> {
+fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
@@ -61,11 +61,37 @@ fn template(brand: &str) -> Vec<u32> {
             WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL as u32,
             "",
         ),
-        (13, 0x80, 12, 67, 220, 14, WS_TABSTOP | BS_AUTOCHECKBOX as u32, "允许可信局域网内的设备访问"),
+        (
+            13,
+            0x80,
+            12,
+            67,
+            220,
+            14,
+            WS_TABSTOP | BS_AUTOCHECKBOX as u32,
+            "允许可信局域网内的设备访问",
+        ),
         (104, 0x82, 12, 94, 68, 14, 0, "本机 IPv4"),
-        (14, 0x81, 80, 90, 152, 18, WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL as u32, ""),
-        (103, 0x82, 12, 116, 222, 40, 0,
-            "请确认所选网卡地址。HTTP 明文传输密码和业务数据。更改网络设置后服务会自动重启。保存品牌名后请刷新网页。"),
+        (
+            14,
+            0x81,
+            80,
+            90,
+            152,
+            18,
+            WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL as u32,
+            "",
+        ),
+        (
+            103,
+            0x82,
+            12,
+            116,
+            222,
+            40,
+            0,
+            "请确认所选网卡地址。HTTP 明文传输密码和业务数据。更改网络设置后服务会自动重启。保存品牌名后请刷新网页。",
+        ),
         (
             1,
             0x80,
@@ -107,7 +133,7 @@ fn template(brand: &str) -> Vec<u32> {
 // UDP connect asks Windows for the preferred route without sending a packet.
 fn suggested_ip() -> Option<Ipv4Addr> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-    socket.connect(([192, 0, 2, 1], 9)).ok()?;
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
     match socket.local_addr().ok()? {
         std::net::SocketAddr::V4(addr) if addr.ip().is_private() => Some(*addr.ip()),
         _ => None,
@@ -168,17 +194,41 @@ unsafe extern "system" fn handler(hwnd: HWND, msg: u32, w: usize, l: isize) -> i
                     let mut lan = None;
                     if SendDlgItemMessageW(hwnd, 13, BM_GETCHECK, 0, 0) == 1 {
                         let address = field(hwnd, 14);
-                        let Some(ip) = address.trim().parse::<Ipv4Addr>().ok().filter(|ip| ip.is_private()) else {
-                            MessageBoxW(hwnd, windows_sys::w!("请填写本机网卡的私有 IPv4 地址。"), windows_sys::w!("局域网访问"), MB_OK | MB_ICONWARNING);
+                        let Some(ip) = address
+                            .trim()
+                            .parse::<Ipv4Addr>()
+                            .ok()
+                            .filter(|ip| ip.is_private())
+                        else {
+                            MessageBoxW(
+                                hwnd,
+                                windows_sys::w!("请填写本机网卡的私有 IPv4 地址。"),
+                                windows_sys::w!("局域网访问"),
+                                MB_OK | MB_ICONWARNING,
+                            );
                             return 1;
                         };
-                        if (*ptr).lan != Some(ip) || (*ptr).port != port.get() {
+                        let network_changed = (*ptr).lan != Some(ip) || (*ptr).port != port.get();
+                        if network_changed {
                             if UdpSocket::bind((ip, 0)).is_err() {
-                                MessageBoxW(hwnd, windows_sys::w!("该地址无法绑定，请检查本机网卡的 IPv4 地址。"), windows_sys::w!("局域网访问"), MB_OK | MB_ICONWARNING);
+                                MessageBoxW(
+                                    hwnd,
+                                    windows_sys::w!("该地址无法绑定，请检查本机网卡的 IPv4 地址。"),
+                                    windows_sys::w!("局域网访问"),
+                                    MB_OK | MB_ICONWARNING,
+                                );
                                 return 1;
                             }
-                            let prompt = format!("确认开放 http://{ip}:{port} ？HTTP 将明文传输密码和业务数据，请仅在可信专用网络中启用。");
-                            if MessageBoxW(hwnd, wide(&prompt).as_ptr(), windows_sys::w!("启用局域网访问"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES {
+                            let prompt = format!(
+                                "确认开放 http://{ip}:{port} ？HTTP 将明文传输密码和业务数据，请仅在可信专用网络中启用。"
+                            );
+                            if MessageBoxW(
+                                hwnd,
+                                wide(&prompt).as_ptr(),
+                                windows_sys::w!("启用局域网访问"),
+                                MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+                            ) != IDYES
+                            {
                                 return 1;
                             }
                         }

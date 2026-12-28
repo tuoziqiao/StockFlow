@@ -4,6 +4,15 @@ import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tan
 import { useEffect,useRef,useState,type ReactNode,type FormEvent } from 'react'
 import { api,cache,describe,type Identity } from '../lib/api'
 
+// LAN HTTP pages may lack randomUUID, but getRandomValues works on HTTP.
+function requestId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  return [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20)].join('-')
+}
+
 export type Page<T>={items:T[],page:number,page_size:number,total:number}
 export type UserProps={user:Identity}
 export const num=(n:number|string)=>BigInt(n).toLocaleString('zh-CN')
@@ -130,7 +139,7 @@ export function Editor({title,close,children,user,submit='保存',disabled,dange
     posting.current=true;setBusy(true);setError('')
     try{
       const payload=JSON.stringify([request.path,request.body])
-      if(request.idempotent&&payload!==last.current.payload)last.current={payload,key:crypto.randomUUID()}
+      if(request.idempotent&&payload!==last.current.payload)last.current={payload,key:requestId()}
       const saved=await api<{id:number}>(request.path,request.body,user.csrf_token,request.method,request.idempotent?last.current.key:undefined)
       dirty.current=false
       close()

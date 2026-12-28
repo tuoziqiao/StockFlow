@@ -11,12 +11,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 mod icons;
 
-fn copy_address(windows: &Path, url: &str) -> std::io::Result<()> {
+fn copy_to_clipboard(windows: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
 
-    // The listener URL contains only ASCII and no trailing newline.
+    // Both the listener URL and setup code are ASCII. Do not append a newline.
     let mut clip = Command::new(windows.join("System32/clip.exe"))
         .creation_flags(0x08000000) // CREATE_NO_WINDOW
         .stdin(Stdio::piped())
@@ -25,12 +25,12 @@ fn copy_address(windows: &Path, url: &str) -> std::io::Result<()> {
         .stdin
         .take()
         .ok_or_else(|| std::io::Error::other("无法写入剪贴板"))?;
-    let result = input.write_all(url.as_bytes());
+    let result = input.write_all(text.as_bytes());
     drop(input);
     let status = clip.wait()?;
     result?;
     if !status.success() {
-        return Err(std::io::Error::other("复制地址失败"));
+        return Err(std::io::Error::other("写入剪贴板失败"));
     }
     Ok(())
 }
@@ -69,8 +69,9 @@ pub fn run(
     let copy = item("复制局域网地址", Copy)?;
     let folder = item("打开数据目录", Folder)?;
     let settings = item("服务设置", Settings)?;
-    let code = item("查看本机初始化码", Key)?;
-    code.set_enabled(true);
+    let code_label = "复制本机初始密码";
+    let code = item(code_label, Key)?;
+    code.set_enabled(setup.lock().map_err(|_| "初始化状态不可用")?.is_some());
     let toggle = item("启动服务", Play)?;
     let restart = item("重启服务", Restart)?;
     let exit = IconMenuItem::new("退出", true, Some(Power.icon()?), None);
@@ -191,7 +192,7 @@ pub fn run(
                                 .map(|_| ())
                         } else {
                             let Some(url) = &r.lan_url else { continue };
-                            copy_address(&windows, url)
+                            copy_to_clipboard(&windows, url)
                         };
                         if let Err(e) = result {
                             report(&config.server.brand, &format!("访问地址操作失败：{e}"));
@@ -218,10 +219,17 @@ pub fn run(
                 } else if event.id() == settings.id() {
                     let mut save = || -> crate::config::Startup<()> {
                         if let Some(values) = edit(&config.server)? {
-                            let changed = config.server.port != values.port || config.server.lan_ip() != values.lan;
-                            config.server = crate::config::save(root, values.port, &values.brand, values.lan)?;
+                            let changed = config.server.port != values.port
+                                || config.server.lan_ip() != values.lan;
+                            config.server =
+                                crate::config::save(root, values.port, &values.brand, values.lan)?;
                             *brand.write().map_err(|_| "品牌设置不可用")? = values.brand;
-                            if changed && service.running.as_ref().is_some_and(|r| r.shutdown.is_some()) {
+                            if changed
+                                && service
+                                    .running
+                                    .as_ref()
+                                    .is_some_and(|r| r.shutdown.is_some())
+                            {
                                 restarting = true;
                                 service.request_stop();
                             }
@@ -235,26 +243,21 @@ pub fn run(
                 }
                 if event.id() == code.id() {
                     let value = setup.lock().map_err(|_| "初始化状态不可用")?.clone();
-                    let message: Vec<u16> = value
-                        .as_deref()
-                        .unwrap_or("本机已完成初始化")
-                        .encode_utf16()
-                        .chain([0])
-                        .collect();
-                    MessageBoxW(
-                        null_mut(),
-                        message.as_ptr(),
-                        crate::settings_dialog::wide(&format!(
-                            "{} · 本机初始化码",
-                            config.server.brand
-                        ))
-                        .as_ptr(),
-                        MB_OK | MB_ICONINFORMATION,
-                    );
+                    if let Some(value) = value {
+                        match copy_to_clipboard(&windows, &value) {
+                            Ok(()) => code.set_text(code_label),
+                            Err(_) => code.set_text("复制本机初始密码（复制失败，请重试）"),
+                        }
+                    }
                 }
                 if event.id() == exit.id() {
                     quitting = true;
                 }
+            }
+            if code.is_enabled() && setup.lock().map_err(|_| "初始化状态不可用")?.is_none()
+            {
+                code.set_enabled(false);
+                code.set_text(code_label);
             }
             if quitting {
                 if let Some(dir) = smoke {

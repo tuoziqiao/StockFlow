@@ -109,10 +109,19 @@ struct Service<'a> {
     running: Option<Running>,
 }
 
-async fn serve(listener: TcpListener, router: axum::Router, mut stop: watch::Receiver<()>) -> std::io::Result<()> {
-    axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())
-        .with_graceful_shutdown(async move { let _ = stop.changed().await; })
-        .await
+async fn serve(
+    listener: TcpListener,
+    router: axum::Router,
+    mut stop: watch::Receiver<()>,
+) -> std::io::Result<()> {
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        let _ = stop.changed().await;
+    })
+    .await
 }
 
 impl Service<'_> {
@@ -122,7 +131,9 @@ impl Service<'_> {
             return Ok(());
         }
         let port = if smoke { 0 } else { server.port };
-        let listener = self.rt.block_on(TcpListener::bind((Ipv4Addr::LOCALHOST, port)))?;
+        let listener = self
+            .rt
+            .block_on(TcpListener::bind((Ipv4Addr::LOCALHOST, port)))?;
         let port = listener.local_addr()?.port();
         let host = middleware::authority(Ipv4Addr::LOCALHOST, port);
         let url = format!("http://{host}");
@@ -135,17 +146,28 @@ impl Service<'_> {
                     let address = middleware::authority(ip, port);
                     lan_url = Some(format!("http://{address}"));
                     router = router.layer(axum::Extension(middleware::LanEnabled));
-                    lan = Some((socket, router.clone().layer(axum::Extension(middleware::LanHost(address)))));
+                    lan = Some((
+                        socket,
+                        router
+                            .clone()
+                            .layer(axum::Extension(middleware::LanHost(address))),
+                    ));
                 }
-                Err(err) => settings_dialog::report(&server.brand, &format!(
-                    "无法监听 {ip}:{port}，当前仅本机可访问。请在服务设置中检查网卡地址并重启服务。\n{err}"
-                )),
+                Err(err) => settings_dialog::report(
+                    &server.brand,
+                    &format!(
+                        "无法监听 {ip}:{port}，当前仅本机可访问。请在服务设置中检查网卡地址并重启服务。\n{err}"
+                    ),
+                ),
             }
         }
         let (shutdown, rx) = watch::channel(());
         let task = self.rt.spawn(async move {
             if let Some((socket, remote)) = lan {
-                tokio::try_join!(serve(listener, router, rx.clone()), serve(socket, remote, rx))?;
+                tokio::try_join!(
+                    serve(listener, router, rx.clone()),
+                    serve(socket, remote, rx)
+                )?;
                 Ok(())
             } else {
                 serve(listener, router, rx).await

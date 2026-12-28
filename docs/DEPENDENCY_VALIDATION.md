@@ -42,3 +42,11 @@ Argon2id 和随机令牌库在 P1 选定前须再查维护状态、许可、审�
 |[SQLx 0.9.1](https://docs.rs/sqlx/0.9.1/sqlx/struct.Pool.html) 既有依赖|按数据库文档使用自有 SQLite sessions 表和 begin_with，在同一事务内完成授权、业务写入和失效。P0 tower-sessions MemoryStore 仅用于原兼容性测试。|
 
 新增 Rust 代码、迁移、JS 和 CSS 会改变 EXE 体积，本轮未测增量。P0 二进制大小、内存和浏览器证据不可用于 P1。完整自测步骤见 [P1 开发报告](P1_REPORT.md)。
+
+## Windows 安装器
+
+打包机使用 [NSIS 3](https://nsis.sourceforge.io/) 生成中文安装向导和卸载程序。本机注册表显示版本为 3.13。根据安装目录下的 COPYING，NSIS 主体采用 zlib/libpng 许可，LZMA 压缩模块采用 CPL 1.0。分发包增加安装器及卸载器代码，客户端无需安装 NSIS。按用户要求未运行 `.\build.cmd`，安装包大小、安装、升级和卸载均待自测。
+
+## Windows 图标资源
+
+构建脚本使用 [winresource 0.1.34](https://docs.rs/winresource/0.1.34/winresource/)（MIT，仅构建期）将 `backend/jht.ico` 写入 EXE，快捷方式引用第一个图标。NSIS 安装器与卸载器使用同一份资源。ICO 源文件为 73,342 字节，客户端无需额外运行库。按用户要求未编译或打包，最终体积变化及 Windows 显示效果待自测。

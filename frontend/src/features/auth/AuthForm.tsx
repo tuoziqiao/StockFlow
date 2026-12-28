@@ -22,8 +22,8 @@ export function AuthForm({mode,user}:Props) {
     const form = new FormData(event.currentTarget)
     const get = (key:string) => String(form.get(key) ?? '')
     const password = get('password')
-    if (!login && (Array.from(password).length < 12 || Array.from(password).length > 128)) {
-      setError('密码长度须为 12 至 128 个字符')
+    if (!login && (Array.from(password).length < 6 || Array.from(password).length > 128)) {
+      setError('密码长度须为 6 至 128 个字符')
       return
     }
     if (!login && password !== get('confirm')) {
@@ -54,21 +54,28 @@ export function AuthForm({mode,user}:Props) {
       pending.current = false
     }
   }
+  if (setup && location.hostname !== '127.0.0.1') {
+    return <section className="auth-panel">
+      <h1>等待管理员初始化</h1>
+      <p>请在安装「{brand}」的电脑上通过托盘打开管理系统，创建管理员后刷新此页。</p>
+      <Button onPress={() => location.reload()}>刷新</Button>
+    </section>
+  }
   return <section className="auth-panel">
     <h1>{title}</h1>
-    {setup && <p>请在 Windows 系统托盘中右键单击「{brand}」图标，选择「查看本机初始化码」。初始化后仅限本机登录。</p>}
+    {setup && <p>请在 Windows 系统托盘中右键单击「{brand}」图标，选择「复制本机初始密码」，粘贴到下方输入框。</p>}
     {change && <p>{user?.must_change_password ? '首次登录须更换临时密码。' : '保存后，其他设备将退出登录。'}</p>}
     {login && location.hash === '#created' && <p role="status">管理员已创建，请登录。</p>}
     {change && location.search === '?updated=1' && <p role="status">密码已更新。</p>}
     <form onSubmit={submit}>
       <fieldset disabled={busy} className="grid gap-4">
-        {setup && <label>本机初始化码<Input name="token" required autoComplete="off" maxLength={32}/></label>}
+        {setup && <label>本机初始密码<Input type="password" name="token" required autoComplete="off" maxLength={32}/></label>}
         {!change && <label>账号<Input name="username" required autoComplete="username" maxLength={64}
           pattern={setup ? '[a-zA-Z0-9_.\\-]{3,64}' : undefined} placeholder={setup ? '3–64 位字母、数字、点、下划线或短横线' : ''}/></label>}
         {setup && <label>展示名<Input name="name" required maxLength={100}/></label>}
         {change && <label>当前密码<Input name="current" type="password" required autoComplete="current-password"/></label>}
         <label>{change ? '新密码' : '密码'}<Input name="password" type={shown?'text':'password'} required
-          autoComplete={login?'current-password':'new-password'} placeholder={login?'':'12–128 个字符'}/></label>
+          autoComplete={login?'current-password':'new-password'} placeholder={login?'':'6–128 个字符'}/></label>
         {!login && <label>确认密码<Input name="confirm" type={shown?'text':'password'} required autoComplete="new-password"/></label>}
         <label className="reveal"><input type="checkbox" checked={shown} onChange={e=>setShown(e.target.checked)}/>显示密码</label>
         {error && <div role="alert">{error}</div>}

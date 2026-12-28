@@ -47,7 +47,11 @@ pub fn router() -> Router<App> {
         .route("/api/v1/roles", get(roles).post(crate::roles::create))
         .route("/api/v1/settings", get(settings))
 }
-async fn settings(State(app): State<App>, h: HeaderMap, lan: Option<axum::Extension<crate::middleware::LanEnabled>>) -> Result<Response> {
+async fn settings(
+    State(app): State<App>,
+    h: HeaderMap,
+    lan: Option<axum::Extension<crate::middleware::LanEnabled>>,
+) -> Result<Response> {
     let mut tx = auth::write_tx(&app).await?;
     let actor = auth::authorize(&app, &mut tx, &h, false).await?;
     actor.require("settings.read")?;

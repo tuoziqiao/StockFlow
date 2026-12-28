@@ -4,7 +4,7 @@
 
 ## 1. 发布形态
 
-对用户分发 `StockFlow.exe` 一个文件。前端 HTML/CSS/JS、图标等资源通过 rust-embed 编译进 EXE，Rust 后端与 SQLite 链接在程序内，迁移亦编译嵌入。首次运行自动创建独立可写数据目录；数据不是嵌入 EXE，升级不会替换业务库。不安装 Node.js、Rust、外部数据库、Electron、Tauri、ASP.NET、Docker 或 Nginx。
+通过 `build.cmd` 生成并分发 `release\StockFlow-Setup.exe`，打包机需安装 NSIS 3。安装器按当前用户安装到 `%LOCALAPPDATA%\Programs\StockFlow`，提供桌面和开始菜单快捷方式及卸载入口。使用说明见 [README](README.md)。前端 HTML/CSS/JS、图标等资源通过 rust-embed 编译进 EXE，Rust 后端与 SQLite 链接在程序内，迁移亦编译嵌入。首次运行自动创建独立可写数据目录；数据不是嵌入 EXE，升级不会替换业务库。不安装 Node.js、Rust、外部数据库、Electron、Tauri、ASP.NET、Docker 或 Nginx。
 
 ```text
 StockFlow/
@@ -55,56 +55,15 @@ npm --version
 
 开发后端可指定 --dev 或配置使用独立数据目录、127.0.0.1 与测试端口。开发前端通过 Vite proxy /api 指向后端本机，不为开发放开生产 CORS。Dev 构建可读磁盘资源，release 必须嵌入。初始化和测试用户只针对测试库。
 
-建议实现脚本（下方内容为目标脚本框架，需按实际项目 package scripts 验证调整）。PowerShell 各命令失败即退出；使用绝对脚本根目录、检查 LASTEXITCODE；不要在未验证的目录递归清理。
-
-```powershell
-# scripts/build.ps1  (示意，正式项目需实现并测试)
-$ErrorActionPreference = "Stop"
-$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-function Run-Native([string]$Program, [string[]]$Params) {
-    & $Program @Params
-    if ($LASTEXITCODE -ne 0) { throw "$Program failed: $LASTEXITCODE" }
-}
-Push-Location (Join-Path $Root "frontend")
-try {
-    Run-Native "npm.cmd" @("ci")
-    Run-Native "npm.cmd" @("run","lint")
-    Run-Native "npm.cmd" @("run","typecheck")
-    Run-Native "npm.cmd" @("run","test:ci")
-    Run-Native "npm.cmd" @("run","build")
-    if (!(Test-Path "dist/index.html")) { throw "Missing Vite dist" }
-} finally { Pop-Location }
-
-Push-Location (Join-Path $Root "backend")
-try {
-    Run-Native "cargo" @("fmt","--check")
-    Run-Native "cargo" @("clippy","--locked","--all-targets","--","-D","warnings")
-    Run-Native "cargo" @("test","--locked")
-    Run-Native "cargo" @("build","--release","--locked","--target","x86_64-pc-windows-msvc")
-} finally { Pop-Location }
-
-$Release = Join-Path $Root "release"
-New-Item -ItemType Directory -Force $Release | Out-Null
-$Exe = Join-Path $Root "backend/target/x86_64-pc-windows-msvc/release/stockflow.exe"
-if (!(Test-Path $Exe)) { throw "Missing EXE" }
-Copy-Item $Exe (Join-Path $Release "StockFlow.exe") -Force
-Get-FileHash (Join-Path $Release "StockFlow.exe") -Algorithm SHA256
-```
-
-实际 package scripts 必须定义 lint/typecheck/test:ci/build，Cargo binary 名与 target-dir 应保持脚本一致。build.rs 对 dist 及嵌入目录变化设 rerun-if-changed，并验证 dist/index.html 存在；用 rust-embed release 特性/实际 API 验证产物嵌入。前端开发包资源变更后重新 build。release nightly 优化、LTO、strip、压缩等仅在兼容性/调试/杀毒测试后启用；避免 UPX 等可能误报的打包方式。正式 Windows 应用使用 windows_subsystem 配置（release GUI），保留 --console/诊断渠道或日志，以便错误可见。嵌入自制 ICO、版本资源，签名可选；未签名 EXE 可能触发 SmartScreen，不指导用户关闭安全防护。
-
-release.ps1 负责调用 build、验证 release 资源、执行 Windows smoke/E2E、生成 SHA-256、版本、Git commit、构建环境与许可证清单；检查分发物仅 EXE（校验和和发布说明可作为单独文本交付，不是运行依赖）。
+从项目根目录执行 `.\build.cmd`。实际构建步骤见 [build.ps1](scripts/build.ps1) 和 [setup.nsi](installer/setup.nsi)。脚本完成前后端检查后，将前端资源嵌入 x64 程序，再生成 Windows 安装包。安装器只包含应用程序，升级前应退出托盘程序并备份配置和数据。
 
 ## 4. 首次启动、托盘与局域网
 
-流程：
-1. 双击 StockFlow.exe；创建单实例互斥标识，检查数据路径与配置，初始化日志。
-2. 若数据库已存在且有迁移，先安全备份，再执行迁移；失败则退出或仅本机维护模式，不开放业务服务。
-3. 未初始化只监听 127.0.0.1，打开本机一次性初始化页，设置管理员用户名/密码。token 由本机启动器安全传递，不记录，不提供默认密码，不接受远端创建。
-4. 启动健康后自动打开默认浏览器（主机）；若浏览器打开失败，在托盘显示复制本机地址。初始化完成后本机确认是否启用 LAN。
-5. 启用 LAN 后监听 0.0.0.0（可配置到指定网卡；不启用 IPv6 除非另验证）；默认端口 8080。展示本机 URL 与各选定 LAN IPv4 URL。仅可信专用网络允许明文 HTTP；提示 HTTPS/受控加密网络方案。
-6. 托盘菜单：服务状态（实际 health）、打开管理系统、复制本机/LAN 地址（多网卡选择）、打开数据目录、备份数据库（本机发起需身份确认或由已授权 Web 页面操作）、服务设置、开机自启（默认关闭，显式用户勾选）、退出。重启可通过有界优雅退出后可靠重启；不要实现成强制杀进程。
-7. 关闭浏览器不关闭服务；托盘退出提示其他人断开，停止接受请求、等待事务、关闭连接和日志。
+1. 运行安装包，通过桌面快捷方式启动「仓库管理平台」。首次启动创建配置和数据库，升级时读取已有配置，数据库迁移前自动备份。
+2. 右键托盘选择「打开管理系统」，在安装主机托盘选择「复制本机初始密码」，粘贴一次性初始化码并创建管理员。远程设备不能创建初始管理员。
+3. 「服务设置」默认关闭局域网访问。勾选后确认本机私有 IPv4 和端口，仅在可信专用网络中接受 HTTP 明文传输提示。保存网络设置会重启运行中的服务。
+4. 服务分别监听回环地址和所选网卡。通过「复制局域网地址」将链接提供给其他设备。所选 IP 无法绑定时仍可在本机访问，需重新选择地址或恢复网络后重启服务。
+5. 关闭浏览器后服务继续运行，选择托盘中的退出菜单可关闭程序。
 
 本机访问示例：http://127.0.0.1:8080
 局域网访问示例：http://192.168.1.100:8080（以托盘显示的实际 IP 为准）
@@ -115,7 +74,7 @@ release.ps1 负责调用 build、验证 release 资源、执行 Windows smoke/E2
 - 若 Windows Defender 防火墙阻止，用户/IT 管理员仅授权专用网络、LocalSubnet、指定 TCP 端口及程序路径。禁止自动关闭防火墙、公共网段开放、UPnP/路由器端口转发。
 - 网络规则由本机管理员手动确认，不使 StockFlow 必须管理员运行。示例（经授权，以管理员 PowerShell 运行并替换路径/端口；受组织策略约束时交 IT 处理）：
 ```powershell
-$Exe = "C:\StockFlow\StockFlow.exe"
+$Exe = Join-Path $env:LOCALAPPDATA "Programs\StockFlow\StockFlow.exe"
 New-NetFirewallRule -DisplayName "StockFlow LAN" -Direction Inbound -Action Allow `
   -Program $Exe -Protocol TCP -LocalPort 8080 -Profile Private -RemoteAddress LocalSubnet
 ```

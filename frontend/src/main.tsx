@@ -14,7 +14,7 @@ import { Daylight, Theme } from './layouts/Appearance'
 function App() {
   const session = useQuery({ queryKey:['session'], queryFn:identity, refetchOnWindowFocus:'always' })
   const brand = session.data?.brand || defaultBrand
-  useEffect(() => { document.title = brand + ' · 仓库管理' }, [brand])
+  useEffect(() => { document.title = brand + ' · 晶汇通' }, [brand])
   const mode = session.data?.mode
   const home=session.data?.mode==='signed'?landing(session.data.user):'/account'
   useEffect(()=>{
@@ -24,7 +24,7 @@ function App() {
       '/'+mode
     if(location.pathname!==destination)history.replaceState(null,'',destination)
   },[mode,home])
-  if(session.isPending)return <main className="p-6" role="status"><span className="drops" aria-hidden="true"/>正在连接本机服务…</main>
+  if(session.isPending)return <main className="p-6" role="status"><span className="drops" aria-hidden="true"/>正在连接服务…</main>
   if(session.isError)return <main className="p-6"><div role="alert">{describe(session.error)}</div>
     <Button onPress={()=>{void session.refetch()}}>重试</Button></main>
   return <BrandName.Provider value={brand}>{session.data.mode==='signed' ? <AppShell key={session.data.user.id} user={session.data.user}

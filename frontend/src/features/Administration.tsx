@@ -44,7 +44,7 @@ function UserForm({user,action,close,roles}:UserProps&{action:Action,close:()=>v
     {kind==='create'&&<label>登录账号<input name="username" required pattern="[a-zA-Z0-9_.\-]{3,64}" placeholder="3–64 位字母、数字、点、短横线或下划线"/></label>}
     {(kind==='edit'||kind==='create')&&<Field label="展示名" name="display_name" value={row?.display_name}/>}
     {kind==='edit'&&<label className="check"><input type="checkbox" name="active" defaultChecked={row?.is_active}/>启用账号</label>}
-    {(kind==='reset'||kind==='create')&&<label>临时密码<input type="password" autoComplete="new-password" required minLength={12} maxLength={128} name="password"/><p>至少 12 个字符，登录后须立即修改。</p></label>}
+    {(kind==='reset'||kind==='create')&&<label>临时密码<input type="password" autoComplete="new-password" required minLength={6} maxLength={128} name="password"/><p>至少 6 个字符，登录后须立即修改。</p></label>}
     {(kind==='assign'||kind==='create')&&<><p>可选多个角色，权限取并集。未分配角色时仅能维护个人账号。</p>
       {roles.map(r=><label key={r.id} className="check"><input type="checkbox" name="role" value={r.id} defaultChecked={row?.role_ids.includes(r.id)}
         disabled={!user.is_admin&&(r.code==='ADMIN'||r.permissions.some(p=>!user.permissions.includes(p)))}/>{r.name}</label>)}</>}

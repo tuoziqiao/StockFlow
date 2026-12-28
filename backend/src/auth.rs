@@ -89,11 +89,11 @@ pub async fn work<T: Send + 'static>(
     .map_err(|_| INTERNAL)?
 }
 pub fn password(value: &str) -> Result<()> {
-    if !(12..=128).contains(&value.chars().count()) {
+    if !(6..=128).contains(&value.chars().count()) {
         return Err(ApiError(
             StatusCode::UNPROCESSABLE_ENTITY,
             "PASSWORD_LENGTH",
-            "密码长度须为 12 至 128 个字符",
+            "密码长度须为 6 至 128 个字符",
         ));
     }
     Ok(())
