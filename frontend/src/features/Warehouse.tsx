@@ -80,8 +80,8 @@ function Registration({user,kind,close}:UserProps&{kind:Mode,close:()=>void}){
     prepare={f=>({path:'transactions',idempotent:true,body:{business_date:text(f,'date'),type:kind,sku_id:selected?.id,quantity,
       counterparty:text(f,'party'),handler_name:inbound?undefined:text(f,'handler'),remark:text(f,'remark')}})}>
     {options.isError?retry(options.error,options.refetch):!options.data?<p>正在加载规格…</p>:!items.length?<p>暂无启用的规格，请先在产品管理中添加并启用规格。</p>:<>
-      {inbound?<input type="hidden" name="date" value={options.data.today}/>:
-        <label>业务日期<input type="date" required name="date" max={options.data.today} value={date??options.data.today} onChange={e=>setDate(e.target.value)}/></label>}
+      <label>业务日期<input type="date" required name="date" max={options.data.today}
+        value={date??options.data.today} onChange={e=>setDate(e.target.value)}/></label>
       {inbound?<label>产品名称<select required value={name} onChange={e=>chooseProduct(e.target.value)}>
         <option value="">请选择产品</option>
         {products.map(v=><option key={v} value={v}>{v}</option>)}

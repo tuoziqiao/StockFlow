@@ -36,6 +36,29 @@ pub(super) struct Opening {
     opening_stock: i64,
 }
 
+#[derive(Serialize, sqlx::FromRow)]
+struct OpeningSku {
+    id: i64,
+    specification: String,
+    unit: String,
+    is_active: bool,
+    locked: bool,
+    opening_stock: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpeningChange {
+    sku_id: i64,
+    opening_stock: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct OpeningBatch {
+    changes: Vec<OpeningChange>,
+}
+
 pub(super) async fn create(
     State(app): State<App>,
     h: HeaderMap,
@@ -130,6 +153,7 @@ async fn add_service(app: &App, h: &HeaderMap, product: i64, s: NewSku) -> Resul
     let (mut tx, a) = begin(app, h, "product.manage", true).await?;
 
     let id = insert_sku(&mut tx, &a, product, s).await?;
+    templates::ensure_for_sku(&mut tx, &a, id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, data(json!({"id":id}))).into_response())
 }
@@ -201,34 +225,104 @@ pub(super) async fn opening(
 async fn opening_service(app: &App, h: &HeaderMap, id: i64, qty: Opening) -> Result<Response> {
     let (mut tx, a) = begin(app, h, "inventory.opening", true).await?;
     let qty = qty.opening_stock;
+    set_opening(&mut tx, &a, id, None, qty).await?;
+    tx.commit().await?;
+    Ok(data(json!({"sku_id":id,"current_stock":qty})))
+}
+
+pub(super) async fn opening_skus(
+    State(app): State<App>,
+    h: HeaderMap,
+    Path(product): Path<i64>,
+) -> Result<Response> {
+    let (mut tx, a) = begin(&app, &h, "inventory.opening", false).await?;
+    a.require("product.read")?;
+    let rows = sqlx::query_as::<_, OpeningSku>(
+        "SELECT id,specification,unit,is_active,locked,opening_stock
+         FROM ledger WHERE product_id=? ORDER BY id",
+    )
+    .bind(product)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(data(json!(rows)))
+}
+
+pub(super) async fn opening_batch(
+    State(app): State<App>,
+    h: HeaderMap,
+    Path(product): Path<i64>,
+    input: Input<OpeningBatch>,
+) -> Result<Response> {
+    let batch = body(input)?;
+    let (mut tx, a) = begin(&app, &h, "inventory.opening", true).await?;
+    if batch.changes.is_empty() {
+        return Err(INVALID);
+    }
+    let mut seen = std::collections::HashSet::new();
+    for change in batch.changes {
+        if !seen.insert(change.sku_id) {
+            return Err(INVALID);
+        }
+        set_opening(
+            &mut tx,
+            &a,
+            change.sku_id,
+            Some(product),
+            change.opening_stock,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(data(json!({"id":product})))
+}
+
+async fn set_opening(
+    tx: &mut Tx<'_>,
+    a: &Actor,
+    id: i64,
+    product: Option<i64>,
+    qty: i64,
+) -> Result<()> {
     if !(0..=MAX).contains(&qty) {
         return Err(INVALID);
     }
-    reconcile(&mut tx, id).await?;
-    let (old, active): (i64, bool) =
-        sqlx::query_as("SELECT opening_stock,is_active FROM ledger WHERE id=?")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(MISSING)?;
+    reconcile(tx, id).await?;
+    let (old, active): (i64, bool) = sqlx::query_as(
+        "SELECT opening_stock,is_active FROM ledger WHERE id=? AND (? IS NULL OR product_id=?)",
+    )
+    .bind(id)
+    .bind(product)
+    .bind(product)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(MISSING)?;
     if !active {
         return Err(DISABLED);
     }
-    let result=sqlx::query("UPDATE inventory_balances SET opening_stock=?,current_stock=?,updated_at=? WHERE sku_id=? AND NOT EXISTS(SELECT 1 FROM inventory_transactions WHERE sku_id=?)").bind(qty).bind(qty).bind(auth::now()?).bind(id).bind(id).execute(&mut *tx).await?;
+    let result = sqlx::query(
+        "UPDATE inventory_balances SET opening_stock=?,current_stock=?,updated_at=?
+         WHERE sku_id=? AND NOT EXISTS(SELECT 1 FROM inventory_transactions WHERE sku_id=?)",
+    )
+    .bind(qty)
+    .bind(qty)
+    .bind(auth::now()?)
+    .bind(id)
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
     if result.rows_affected() != 1 {
         return Err(LOCKED);
     }
     audit(
-        &mut tx,
-        &a,
+        tx,
+        a,
         "inventory.opening",
         "sku",
         id,
         json!({"old":old,"new":qty}),
     )
-    .await?;
-    tx.commit().await?;
-    Ok(data(json!({"sku_id":id,"current_stock":qty})))
+    .await
 }
 
 async fn apply_templates(

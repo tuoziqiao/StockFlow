@@ -82,7 +82,7 @@ function Matrix({permissions,role,readonly=false}:{permissions:Permission[],role
   const groups=[['仓库业务','dashboard inventory transaction product counterparty import'],['系统管理','user role audit backup settings']]
   return <div className="matrix">{groups.map(([title,domains])=><fieldset key={title}><legend>{title}</legend>
     {permissions.filter(([code])=>domains.split(' ').includes(code.split('.')[0])).map(([code,name])=>
-      <label className="check" key={code}><input type="checkbox" name="permission" value={code} disabled={readonly||(role?.code==='ADMIN'&&code==='role.manage')} defaultChecked={role?.permissions.includes(code)}/>{name}<small>{code}</small></label>)}
+      <label className="check" key={code}><input type="checkbox" name="permission" value={code} disabled={readonly||(role?.code==='ADMIN'&&code==='role.manage')} defaultChecked={role?.permissions.includes(code)}/>{code==='inventory.opening'?'设置库存初值':name}<small>{code}</small></label>)}
   </fieldset>)}</div>
 }
 export function Roles({user}:UserProps){

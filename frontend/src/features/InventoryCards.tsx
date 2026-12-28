@@ -3,7 +3,7 @@ import { Search,StateTag,num,retry,useData,useFilters,type Page,type UserProps }
 import type { Sku } from './Warehouse'
 
 const fields=[
-  ['opening_stock','期初库存'],['total_in','累计入库'],['total_out','累计出库'],['current_stock','当前库存']
+  ['opening_stock','库存初值'],['total_in','累计入库'],['total_out','累计出库'],['current_stock','当前库存']
 ] as const
 type Amounts=Record<typeof fields[number][0],bigint|number>
 const format=(value:number|bigint)=>num(value.toString())

@@ -84,6 +84,31 @@ async fn save(app: &App, h: &HeaderMap, id: Option<i64>, p: Change) -> Result<Re
     Ok((status, data(json!({"id":id}))).into_response())
 }
 
+// Record only missing templates in the same transaction as the manual SKU.
+pub(super) async fn ensure_for_sku(tx: &mut Tx<'_>, a: &Actor, sku_id: i64) -> Result<()> {
+    let inserted = sqlx::query_as::<_, (i64, String, String)>(
+        "INSERT INTO spec_templates(specification,unit)
+         SELECT specification,unit FROM product_skus WHERE id=? AND specification<>''
+         ON CONFLICT(specification,unit) DO NOTHING
+         RETURNING id,specification,unit",
+    )
+    .bind(sku_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some((id, specification, unit)) = inserted {
+        audit(
+            tx,
+            a,
+            "template.create",
+            "spec_template",
+            id,
+            json!({"specification":specification,"unit":unit,"is_active":true,"source":"sku","sku_id":sku_id}),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn validate(tx: &mut Tx<'_>, t: &Template) -> Result<()> {
     if sqlx::query(
         "SELECT 1 FROM spec_templates WHERE id=? AND specification=? AND unit=? AND is_active=1",

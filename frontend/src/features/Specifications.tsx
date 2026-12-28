@@ -54,6 +54,6 @@ export function TemplatePicker({selected,onSelect,existing}:{existing?:Set<strin
         }}/>{t.specification} · {t.unit}
       </label>):<p>暂无可添加的常用规格。</p>)}
     </div>
-    <p>新增规格的期初库存为 0，可在产品列表中单独「设置期初」。</p>
+    <p>新增规格的库存初值为 0，可在产品列表中选择「设置库存初值」。</p>
   </>
 }

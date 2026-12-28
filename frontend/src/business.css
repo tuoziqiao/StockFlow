@@ -85,6 +85,8 @@
 .fields{overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
 .fields>fieldset,.fields label:not(.check){display:grid;gap:8px;min-width:0}
 .fields>fieldset{gap:12px}
+.fields label.opening-row{grid-template-columns:minmax(0,1fr) minmax(100px,40%);align-items:center}
+.opening-row small{display:block;color:var(--muted)}
 .fields :is(input:not([type=checkbox]),select,textarea){width:100%;min-width:0}
 .fields textarea{min-height:80px;resize:vertical}
 .fields [role=alert]{margin-top:12px}

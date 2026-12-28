@@ -25,7 +25,7 @@ const MAX: i64 = 9_007_199_254_740_991;
 const LOCKED: ApiError = ApiError(
     StatusCode::CONFLICT,
     "IDENTITY_LOCKED",
-    "已有流水，不能修改身份或期初",
+    "已有流水，不能修改身份或库存初值",
 );
 const DISABLED: ApiError = ApiError(StatusCode::CONFLICT, "DISABLED", "请先启用产品和规格");
 const NONZERO: ApiError = ApiError(
@@ -108,6 +108,10 @@ pub fn router() -> Router<App> {
         .route(
             "/api/v1/products/{id}/skus",
             get(lists::skus).post(catalog::add).patch(catalog::batch),
+        )
+        .route(
+            "/api/v1/products/{id}/opening",
+            get(catalog::opening_skus).put(catalog::opening_batch),
         )
         .route("/api/v1/skus/{id}", patch(catalog::modify))
         .route("/api/v1/skus/{id}/opening", put(catalog::opening))

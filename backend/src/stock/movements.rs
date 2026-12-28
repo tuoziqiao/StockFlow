@@ -171,16 +171,13 @@ async fn post_movement(app: &App, h: &HeaderMap, command: Command) -> Result<Res
             "该笔流水已冲销",
         ));
     }
-    let today = today()?;
-    if date(&m.business_date)? > today
+    if date(&m.business_date)? > today()?
         || !(1..=1_000_000_000).contains(&m.quantity)
         || !(1..=MAX).contains(&m.sku_id)
     {
         return Err(INVALID);
     }
-    // 手工入库以提交时的业务日期为准，跨日重试仍优先返回原幂等结果。
-    if original.is_none() && m.kind == "IN" {
-        m.business_date = today.to_string();
+    if action == "transaction.in" {
         m.handler_name = clean(&a.name, 1, 100)?.to_owned();
     }
     reconcile(&mut tx, m.sku_id).await?;

@@ -294,6 +294,7 @@ async fn p1_upgrade_and_manual_inbound() {
     .await;
     assert_eq!(list["total"], 1);
     assert_eq!(list["items"][0]["business_no"], "TX-1");
+    assert_eq!(list["items"][0]["business_date"], "2020-02-29");
     assert_eq!(list["items"][0]["handler_name"], "测试");
     f.db.close().await;
 }
