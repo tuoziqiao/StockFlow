@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod access;
+mod activation;
 mod app;
 mod auth;
 mod config;
@@ -35,7 +36,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .truncate(false)
         .write(true)
         .open(dir.join("stockflow.lock"))?;
-    lock.try_lock().map_err(|_| "数据目录已被占用或不可写")?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(fs::TryLockError::WouldBlock) if !smoke => return activation::request(&dir),
+        Err(error) => return Err(error.into()),
+    }
+    let activation = if smoke {
+        None
+    } else {
+        Some(activation::listen(&dir)?)
+    };
     let config = config::load(root)?;
     let logs = root.join("logs");
     fs::create_dir_all(&logs)?;
@@ -95,7 +105,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         make_router: &make_router,
         running: None,
     };
-    let result = launcher::run(root, smoke, setup.clone(), &mut service, config, &brand);
+    let result = launcher::run(
+        root,
+        activation,
+        setup.clone(),
+        &mut service,
+        config,
+        &brand,
+    );
     cleanup.abort();
     service.request_stop();
     rt.block_on(async { tokio::time::timeout(Duration::from_secs(5), service.finish()).await })??;

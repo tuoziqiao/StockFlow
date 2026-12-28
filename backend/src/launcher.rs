@@ -37,7 +37,7 @@ fn copy_to_clipboard(windows: &Path, text: &str) -> std::io::Result<()> {
 
 pub fn run(
     root: &Path,
-    testing: bool,
+    activation: Option<crate::activation::Listener>,
     setup: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     service: &mut crate::Service<'_>,
     mut config: crate::config::Config,
@@ -47,6 +47,7 @@ pub fn run(
     let windows =
         std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or("找不到 Windows 目录")?);
     let explorer = windows.join("explorer.exe");
+    let testing = activation.is_none();
     let smoke = testing.then_some(root);
     if let Err(e) = service.start(&config.server, testing) {
         if testing {
@@ -202,6 +203,14 @@ pub fn run(
                 }
                 restarting = false;
                 refresh(service, &config.server)?;
+            }
+            if !restarting
+                && let Some(listener) = &activation
+                && let Some(r) = service.running.as_ref().filter(|r| r.shutdown.is_some())
+                && listener.pending()
+                && let Err(e) = std::process::Command::new(&explorer).arg(&r.url).spawn()
+            {
+                report(&config.server.brand, &format!("打开浏览器失败：{e}"));
             }
             let mut quitting = false;
             for event in MenuEvent::receiver().try_iter() {
