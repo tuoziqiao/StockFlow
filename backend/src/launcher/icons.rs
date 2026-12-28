@@ -172,7 +172,8 @@ fn bitmap(glyph: Glyph, dpi: u32) -> Option<HBITMAP> {
     }
     let dst = unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), side * side * 4) };
     dst.fill(0);
-    for (i, pixel) in glyph.pixels(size as u32).chunks_exact(4).enumerate() {
+    let pixels = glyph.pixels(size as u32);
+    for (i, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
         let offset = ((inset + i / size) * side + inset + i % size) * 4;
         let alpha = pixel[3];
         let premul = |v: u8| (u16::from(v) * u16::from(alpha) / 255) as u8;

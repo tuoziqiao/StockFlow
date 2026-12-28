@@ -17,6 +17,12 @@ use std::{env, fs, time::Duration};
 use tokio::{net::TcpListener, runtime::Runtime, sync::watch};
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == "--relocate") {
+        let source = args.next().ok_or("缺少原安装目录")?;
+        let target = args.next().ok_or("缺少新安装目录")?;
+        return Runtime::new()?.block_on(database::relocate(source.as_ref(), target.as_ref()));
+    }
     let exe = env::current_exe()?;
     let root = exe.parent().ok_or("无法定位程序目录")?;
     let smoke = env::args_os().nth(1).is_some_and(|arg| arg == "--smoke");

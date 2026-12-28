@@ -64,6 +64,84 @@ async fn inspect(file: &Path) -> Startup<usize> {
     Ok(history.len())
 }
 
+/// 换目录升级只读取原库。持有旧实例锁，校验快照后再发布到空目标。
+pub async fn relocate(source: &Path, target: &Path) -> Startup<()> {
+    use crate::config;
+    use std::io::Write;
+
+    config::local_dir(source)?;
+    config::local_dir(target)?;
+    let data = source.join("data");
+    config::local_dir(&data)?;
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .open(data.join("stockflow.lock"))?;
+    lock.try_lock()
+        .map_err(|_| "原仓库仍在使用，请退出后重试")?;
+    let db = data.join("stockflow.db");
+    let original = source.join("config.toml");
+    let dest = target.join("data");
+    let settings = target.join("config.toml");
+    if dest.try_exists()? || settings.try_exists()? {
+        return Err("新目录已有数据或配置，请选择空目录".into());
+    }
+    if !db.symlink_metadata()?.is_file() || !original.symlink_metadata()?.is_file() {
+        return Err("原数据库或配置文件无效".into());
+    }
+    let version = inspect(&db).await?;
+    let bytes = fs::read(original)?;
+    let stage = target.join(".stockflow-transfer");
+    fs::create_dir(&stage)?;
+    let snapshot = stage.join("stockflow.db");
+    let staged_config = stage.join("config.toml");
+    let result: Startup<()> = async {
+        fs::write(&staged_config, &bytes)?;
+        config::load(&stage)?;
+        let options = SqliteConnectOptions::new().filename(&db).read_only(true);
+        let mut connection = SqliteConnection::connect_with(&options).await?;
+        sqlx::query("VACUUM INTO ?")
+            .bind(snapshot.to_str().ok_or("新目录路径无效")?)
+            .execute(&mut connection)
+            .await?;
+        connection.close().await?;
+        fs::File::options()
+            .write(true)
+            .open(&snapshot)?
+            .sync_all()?;
+        if inspect(&snapshot).await? != version {
+            return Err("新库版本校验失败".into());
+        }
+        let options = SqliteConnectOptions::new()
+            .filename(&snapshot)
+            .read_only(true);
+        let mut copy = SqliteConnection::connect_with(&options).await?;
+        if sqlx::query("SELECT id FROM balance_errors LIMIT 1")
+            .fetch_optional(&mut copy)
+            .await?
+            .is_some()
+        {
+            return Err("新库库存对账失败".into());
+        }
+        copy.close().await?;
+        fs::remove_file(&staged_config)?;
+        let mut file = fs::File::create_new(&settings)?;
+        let written = file.write_all(&bytes).and_then(|()| file.sync_all());
+        drop(file);
+        if let Err(error) = written.and_then(|()| fs::rename(&stage, &dest)) {
+            let _ = fs::remove_file(&settings);
+            return Err(error.into());
+        }
+        Ok(())
+    }
+    .await;
+    if result.is_err() {
+        let _ = fs::remove_file(staged_config);
+        let _ = fs::remove_file(snapshot);
+        let _ = fs::remove_dir(stage);
+    }
+    result
+}
+
 /// 只升级可识别的本地库，升级前须成功保存并重新打开快照。
 pub async fn prepare(root: &Path) -> Startup<SqlitePool> {
     let path = root.join("data/stockflow.db");
