@@ -94,11 +94,21 @@ pub(super) async fn options(State(app): State<App>, h: HeaderMap) -> Result<Resp
     }
     let rows:Vec<(i64,i64,String,String,String,i64)>=sqlx::query_as("SELECT id,product_id,product_name,specification,unit,current_stock FROM ledger WHERE is_active ORDER BY product_name,specification").fetch_all(&mut *tx).await?;
     let items:Vec<_>=rows.into_iter().map(|(id,product_id,name,spec,unit,stock)|json!({"id":id,"product_id":product_id,"product_name":name,"specification":spec,"unit":unit,"current_stock":stock})).collect();
-    let parties: Vec<String> = if a.require("transaction.read").is_ok() {
-        sqlx::query_scalar("SELECT counterparty FROM inventory_transactions WHERE counterparty<>'' GROUP BY counterparty ORDER BY max(id) DESC LIMIT 100").fetch_all(&mut *tx).await?
-    } else {
-        vec![]
-    };
+    let mut parties: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM counterparties WHERE is_active=1 ORDER BY name")
+            .fetch_all(&mut *tx)
+            .await?;
+    if a.require("transaction.read").is_ok() {
+        let history = sqlx::query_scalar::<_, String>(
+            "SELECT counterparty FROM current_transactions t WHERE counterparty<>''
+             AND NOT EXISTS (SELECT 1 FROM counterparties WHERE name=t.counterparty)
+             AND NOT EXISTS (SELECT 1 FROM retired_counterparty_names WHERE name=t.counterparty)
+             GROUP BY counterparty COLLATE NOCASE ORDER BY max(id) DESC LIMIT 100",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        parties.extend(history);
+    }
     tx.commit().await?;
     Ok(data(
         json!({"items":items,"parties":parties,"today":movements::today()?.to_string()}),

@@ -53,7 +53,7 @@ export function Search({filters,placeholder='搜索产品或规格'}:{filters:Fi
   }}/>
 }
 export type Col<T>={key:string,title:string,render:(row:T,i:number)=>ReactNode,numeric?:boolean,sort?:boolean}
-export function Grid<T extends {id:number}>({cols,result,filters,label,tools,empty}:{cols:Col<T>[],result:ReturnType<typeof useData<Page<T>>>,filters:Filters,label:string,tools?:ReactNode,empty?:ReactNode}){
+export function Grid<T extends {id:number}>({cols,result,filters,label,tools,toolbarEnd,empty}:{cols:Col<T>[],result:ReturnType<typeof useData<Page<T>>>,filters:Filters,label:string,tools?:ReactNode,toolbarEnd?:ReactNode,empty?:ReactNode}){
   const {params,update,clear}=filters
   const page=result.data?.page??1,size=result.data?.page_size??20,total=result.data?.total??0
   const columns:ColumnDef<T>[]=cols.map(c=>({id:c.key,header:c.title,cell:ctx=>c.render(ctx.row.original,(page-1)*size+ctx.row.index+1)}))
@@ -62,7 +62,7 @@ export function Grid<T extends {id:number}>({cols,result,filters,label,tools,emp
   const sort=params.get('sort')
   const desc=params.get('order')==='desc'
   return <section className="panel">
-    {tools&&<div className="tools">{tools}<Button variant="ghost" onPress={clear}>重置</Button></div>}
+    {tools&&<div className="tools">{tools}<Button variant="ghost" onPress={clear}>重置</Button>{toolbarEnd}</div>}
     <div className="scroll" tabIndex={0} role="region" aria-label={label}>
     <table aria-label={label} aria-busy={result.isFetching}>
       <thead><tr>{cols.map(c=><th key={c.key} scope="col" className={c.numeric?'number':c.key}

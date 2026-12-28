@@ -1,3 +1,4 @@
+import { Counterparties } from '../features/Counterparties'
 import { Specifications } from '../features/Specifications'
 import { Button } from '@heroui/react'
 import { Dashboard, Inventory, Transactions } from '../features/Warehouse'
@@ -22,6 +23,7 @@ const business=[
   {path:'/inventory',title:'库存台账',permission:'inventory.read',icon:'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M8 5l9 5',Page:Inventory},
   {path:'/transactions',title:'出入库登记',permission:'transaction.read',icon:'M3 7h17l-4-4M21 17H4l4 4',Page:Transactions},
   {path:'/products',title:'产品管理',permission:'product.read',icon:'M3 3h9l10 10-9 9L3 12zM7 7h2v2H7z',Page:Products},
+  {path:'/counterparties',title:'往来单位',permission:'counterparty.manage',icon:'M3 21h18M5 21V3h10v18M15 9h4v12M8 7h4M8 11h4M8 15h4',Page:Counterparties},
   {path:'/specifications',title:'规格管理',permission:'product.manage',icon:'M4 5h16v5H4zM4 14h16v5H4z',Page:Specifications}
 ]
 export function landing(user:Identity){

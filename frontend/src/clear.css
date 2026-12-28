@@ -144,6 +144,10 @@ section,.daily-trend,.stock-card {
   border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 15%,transparent);
   background-color:var(--surface);
 }
+.editor .spec-options {padding-inline:4px}
+.editor .spec-options .check input[type=checkbox] {
+  min-height:0;box-shadow:none;border-radius:3px;animation:none;
+}
 .metrics section {display:flex;flex-direction:column;padding:20px;gap:8px}
 .metrics section.stock {background:linear-gradient(115deg,var(--paper),var(--sea)),var(--paper)}
 .metrics p {font-size:13px;font-weight:500}

@@ -38,29 +38,21 @@ export function Specifications({user}:UserProps){
 }
 
 export function TemplatePicker({selected,onSelect,existing}:{existing?:Set<string>,selected:Template[],onSelect:(items:Template[])=>void}){
-  const {rows,search,status}=useTemplates()
+  const {rows,status}=useTemplates()
   const active=rows.filter(t=>t.is_active&&!existing?.has(t.specification))
   const chosen=new Map(selected.map(t=>[t.specification,t]))
   const duplicate=new Set(active.map(t=>t.specification)).size!==active.length
   return <>
     <strong>{existing?"添加常用规格":"常用规格（选填）"} · 已选 {selected.length} 项</strong>
-    {search}
-    <div className="tools">
-      <Button type="button" variant="ghost" isDisabled={duplicate||!active.length} onPress={()=>{
-        for(const t of active)if(!chosen.has(t.specification))chosen.set(t.specification,t)
-        onSelect([...chosen.values()])
-      }}>全选当前结果</Button>
-      <Button type="button" variant="ghost" isDisabled={!selected.length} onPress={()=>onSelect([])}>清空已选</Button>
-    </div>
-    {duplicate&&<p>同名规格只能选一个单位，请逐项选择或按单位筛选。</p>}
-    <div style={{maxHeight:'30vh',overflowY:'auto'}}>
+    {duplicate&&<p>同名规格只能选一个单位，请逐项选择。</p>}
+    <div className="spec-options" style={{maxHeight:'30vh',overflowY:'auto'}}>
       {status??(active.length?active.map(t=><label key={t.id} className="check">
         <input type="checkbox" checked={chosen.get(t.specification)?.id===t.id} onChange={e=>{
           if(e.target.checked)chosen.set(t.specification,t)
           else chosen.delete(t.specification)
           onSelect([...chosen.values()])
         }}/>{t.specification} · {t.unit}
-      </label>):<p>暂无其他匹配的常用规格。</p>)}
+      </label>):<p>暂无可添加的常用规格。</p>)}
     </div>
     <p>新增规格的期初库存为 0，可在产品列表中单独「设置期初」。</p>
   </>

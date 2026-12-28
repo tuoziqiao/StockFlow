@@ -39,8 +39,10 @@ async fn fallback(method: Method, uri: Uri) -> Response {
     }
     let (name, mime, cache) = match path {
         "/" | "/dashboard" | "/transactions" | "/products" | "/specifications" | "/inventory"
-        | "/login" | "/setup" | "/account" | "/settings" | "/users" | "/roles" | "/403"
-        | "/index.html" => ("index.html", "text/html; charset=utf-8", "no-cache"),
+        | "/counterparties" | "/login" | "/setup" | "/account" | "/settings" | "/users"
+        | "/roles" | "/403" | "/index.html" => {
+            ("index.html", "text/html; charset=utf-8", "no-cache")
+        }
         "/jht-logo.png" => ("jht-logo.png", "image/png", "no-cache"),
         "/jht-icon.png" => ("jht-icon.png", "image/png", "no-cache"),
         _ => {

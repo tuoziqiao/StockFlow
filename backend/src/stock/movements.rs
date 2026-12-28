@@ -89,7 +89,7 @@ async fn post_movement(app: &App, h: &HeaderMap, command: Command) -> Result<Res
         Command::Reverse(id, reason) => {
             a.require("transaction.reverse")?;
             let reason = clean(&reason, 1, 500)?.to_owned();
-            let (sku_id,kind,quantity,counterparty,parent):(i64,String,i64,String,Option<i64>)=sqlx::query_as("SELECT sku_id,type,quantity,counterparty,reverses_id FROM inventory_transactions WHERE id=?")
+            let (sku_id,kind,quantity,counterparty,parent):(i64,String,i64,String,Option<i64>)=sqlx::query_as("SELECT sku_id,type,quantity,counterparty,reverses_id FROM current_transactions WHERE id=?")
                 .bind(id).fetch_optional(&mut *tx).await?.ok_or(MISSING)?;
             if parent.is_some() {
                 return Err(ApiError(
@@ -217,6 +217,9 @@ async fn post_movement(app: &App, h: &HeaderMap, command: Command) -> Result<Res
             "STOCK_OVERFLOW",
             "库存或累计数量超过安全上限",
         ));
+    }
+    if original.is_none() && !m.counterparty.is_empty() {
+        counterparties::ensure_for_movement(&mut tx, &a, &m.counterparty).await?;
     }
     let id=sqlx::query("INSERT INTO inventory_transactions(sku_id,business_date,type,quantity,product_name_snapshot,specification_snapshot,unit_snapshot,counterparty,handler_name,remark,actor_id,balance_after,created_at,reverses_id,reversal_reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .bind(m.sku_id).bind(m.business_date).bind(m.kind).bind(q).bind(name).bind(spec).bind(unit).bind(m.counterparty).bind(m.handler_name).bind(m.remark).bind(a.id).bind(stock).bind(&now).bind(original).bind(&reason).execute(&mut *tx).await?.last_insert_rowid();

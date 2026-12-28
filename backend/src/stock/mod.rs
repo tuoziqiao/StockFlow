@@ -1,4 +1,6 @@
 mod catalog;
+mod corrections;
+mod counterparties;
 mod lists;
 mod movements;
 mod overview;
@@ -83,6 +85,11 @@ pub fn router() -> Router<App> {
             get(templates::list).post(templates::create),
         )
         .route("/api/v1/spec-templates/{id}", patch(templates::edit))
+        .route(
+            "/api/v1/counterparties",
+            get(counterparties::list).post(counterparties::create),
+        )
+        .route("/api/v1/counterparties/{id}", patch(counterparties::edit))
         .route("/api/v1/dashboard", get(overview::dashboard))
         .route(
             "/api/v1/transactions/{id}/reverse",
@@ -111,4 +118,8 @@ pub fn router() -> Router<App> {
             get(lists::transactions).post(movements::record),
         )
         .route("/api/v1/transactions/{id}", get(lists::detail))
+        .route(
+            "/api/v1/transactions/{id}/counterparty",
+            patch(corrections::correct),
+        )
 }

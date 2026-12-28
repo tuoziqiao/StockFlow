@@ -77,13 +77,15 @@ flowchart LR
 | GET | /inventory | inventory.read |
 | GET | /inventory/{sku_id} | inventory.read |
 | GET | /inventory/export | inventory.export |
-| GET | /transactions | transaction.read |
+| GET | /transactions | transaction.read，可选 reversal_status 为 unreversed（未冲销原单）、reversed（已冲销原单）或 reversal（冲销流水），省略时查询全部 |
 | GET | /transactions/specifications | transaction.read，按产品名称和规格选择已有流水的 SKU，包含已停用规格 |
 | GET | /transactions/{id} | transaction.read |
 | POST | /transactions | transaction.in 或 transaction.out（按 type） |
 | POST | /transactions/{id}/reverse | transaction.reverse |
 | GET | /transactions/export | transaction.export |
 | GET | /products, /products/{id}/skus | product.read |
+| PATCH | /transactions/{id}/counterparty | transaction.read 及对应方向登记权限。提交 counterparty、change_id（详情 counterparty_changes 首条 id，无历史传 0）、可选 reason。过期版本或已冲销返回 409 |
+| GET/POST/PATCH | /counterparties, /counterparties/{id} | counterparty.manage，列表、新增、编辑名称与启用状态。正常出入库可凭对应登记权限自动补建缺失单位，不能修改已有单位 |
 | POST/PATCH | /products, /products/{id} | product.manage；PATCH 不变更已使用 SKU 对应身份 |
 | POST/PATCH | /products/{id}/skus, /skus/{id} | product.manage |
 | PUT | /skus/{id}/opening | inventory.opening，首条流水前 |

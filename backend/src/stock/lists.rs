@@ -18,6 +18,7 @@ pub(super) struct Filters {
     to: Option<String>,
     #[serde(rename = "type")]
     kind: Option<String>,
+    reversal_status: Option<String>,
     counterparty: Option<String>,
     handler_name: Option<String>,
     quantity: Option<i64>,
@@ -35,9 +36,7 @@ impl Source {
         match self {
             Self::Products => "products",
             Self::Skus | Self::Inventory => "ledger",
-            Self::Transactions => {
-                "(SELECT t.*,(SELECT id FROM inventory_transactions rev WHERE rev.reverses_id=t.id) AS reversed_by,s.product_id,t.product_name_snapshot AS product_name,t.specification_snapshot AS specification,t.unit_snapshot AS unit FROM inventory_transactions t JOIN product_skus s ON s.id=t.sku_id)"
-            }
+            Self::Transactions => "current_transactions",
         }
     }
     fn fields(self) -> &'static str {
@@ -157,6 +156,14 @@ fn filtered(
             }
             b.push(" AND type=").push_bind(kind.clone());
         }
+        if let Some(status) = f.reversal_status.as_deref() {
+            b.push(match status {
+                "unreversed" => " AND reverses_id IS NULL AND reversed_by IS NULL",
+                "reversed" => " AND reversed_by IS NOT NULL",
+                "reversal" => " AND reverses_id IS NOT NULL",
+                _ => return Err(INVALID),
+            });
+        }
         if let Some(q) = f.quantity {
             b.push(" AND quantity=").push_bind(q);
         }
@@ -175,6 +182,7 @@ fn filtered(
     } else if f.from.is_some()
         || f.to.is_some()
         || f.kind.is_some()
+        || f.reversal_status.is_some()
         || f.quantity.is_some()
         || f.counterparty.is_some()
         || f.handler_name.is_some()
@@ -260,6 +268,10 @@ async fn list(
             .push_bind(offset);
     }
     let rows = query.build().fetch_all(&mut *tx).await?;
+    let changes = match (source, id) {
+        (Source::Transactions, Some(id)) => Some(corrections::history(&mut tx, id).await?),
+        _ => None,
+    };
     tx.commit().await?;
     let mut items = Vec::new();
     for row in rows {
@@ -284,7 +296,11 @@ async fn list(
         items.push(item);
     }
     if id.is_some() {
-        return Ok(data(items.pop().ok_or(MISSING)?));
+        let mut item = items.pop().ok_or(MISSING)?;
+        if let Some(changes) = changes {
+            item["counterparty_changes"] = changes;
+        }
+        return Ok(data(item));
     }
     Ok(data(
         json!({"items":items,"total":total,"page":page,"page_size":size}),

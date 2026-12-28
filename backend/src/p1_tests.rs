@@ -83,7 +83,7 @@ async fn migrations_preserve_previous_schema_and_reject_newer() {
         .fetch_all(&pool)
         .await
         .unwrap();
-        assert_eq!(counts, [3, 8, 17]);
+        assert_eq!(counts, [3, 8, 18]);
         pool.close().await;
     }
     let files: Vec<_> = fs::read_dir(root.join("backups"))
@@ -185,7 +185,7 @@ async fn local_setup_cookie_csrf_rbac_and_revocation() {
     let me = || request("GET", "auth/me", Value::Null, &sid, "");
     let identity = data(send(&app, me()).await).await;
     let token = identity["csrf_token"].as_str().unwrap();
-    assert_eq!(identity["permissions"].as_array().unwrap().len(), 17);
+    assert_eq!(identity["permissions"].as_array().unwrap().len(), 18);
     assert_eq!(
         send(&app, request("POST", "auth/logout", json!({}), &sid, "bad"))
             .await
