@@ -10,7 +10,7 @@ SetCompressor /SOLID lzma
 !define EXE "StockFlow.exe"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\StockFlow"
 Name "${APP}"
-OutFile "..\release\StockFlow-Setup.exe"
+OutFile "..\release\${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\StockFlow"
 VIProductVersion "${APP_VERSION}.0"
 VIAddVersionKey "ProductName" "${APP}"

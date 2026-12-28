@@ -90,6 +90,10 @@ pub fn router() -> Router<App> {
         )
         .route("/api/v1/transactions/options", get(overview::options))
         .route(
+            "/api/v1/transactions/specifications",
+            get(lists::transaction_specifications),
+        )
+        .route(
             "/api/v1/products",
             get(lists::products).post(catalog::create),
         )

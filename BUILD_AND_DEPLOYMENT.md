@@ -4,7 +4,7 @@
 
 ## 1. 发布形态
 
-通过 `build.cmd` 生成并分发 `release\StockFlow-Setup.exe`，打包机需安装 NSIS 3。安装器按当前用户安装到 `%LOCALAPPDATA%\Programs\StockFlow`，提供桌面和开始菜单快捷方式及卸载入口。使用说明见 [README](README.md)。前端 HTML/CSS/JS、图标等资源通过 rust-embed 编译进 EXE，Rust 后端与 SQLite 链接在程序内，迁移亦编译嵌入。首次运行自动创建独立可写数据目录；数据不是嵌入 EXE，升级不会替换业务库。不安装 Node.js、Rust、外部数据库、Electron、Tauri、ASP.NET、Docker 或 Nginx。
+通过 `build.cmd` 生成并分发 `release\StockFlow-Setup-<版本号>.exe`，打包机需安装 NSIS 3。安装器按当前用户安装到 `%LOCALAPPDATA%\Programs\StockFlow`，提供桌面和开始菜单快捷方式及卸载入口。使用说明见 [README](README.md)。前端 HTML/CSS/JS、图标等资源通过 rust-embed 编译进 EXE，Rust 后端与 SQLite 链接在程序内，迁移亦编译嵌入。首次运行自动创建独立可写数据目录；数据不是嵌入 EXE，升级不会替换业务库。不安装 Node.js、Rust、外部数据库、Electron、Tauri、ASP.NET、Docker 或 Nginx。
 
 ```text
 StockFlow/

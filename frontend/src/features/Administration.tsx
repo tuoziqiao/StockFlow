@@ -97,7 +97,7 @@ export function Roles({user}:UserProps){
   if(!r)return <p>暂无角色</p>
   const editable=user.is_admin&&!r.is_builtin
   return <><div className="heading"><h1>角色权限</h1>{user.is_admin&&<Button onPress={()=>set('create')}>新增角色</Button>}</div>
-    <section className="roles"><div className="role-list">{roles.data.map(role=>
+    <section className="role-layout"><div className="role-list">{roles.data.map(role=>
       <button key={role.id} aria-pressed={role.id===r.id} onClick={()=>select(role.id)}>{role.name}</button>)}</div>
       <div className="p-5"><div className="heading"><h2>{r.name}</h2>{editable&&<>
         <Button variant="secondary" onPress={()=>set('edit')}>编辑权限</Button>

@@ -263,25 +263,22 @@ async fn p1_upgrade_and_manual_inbound() {
             .status(),
         200
     );
-    let inbound = |qty: i64, handler: &str| {
-        let mut req = request(
-            "POST",
-            "transactions",
-            json!({"sku_id":1,"type":"IN","business_date":"2020-02-29","quantity":qty,"handler_name":handler}),
-            &f.sid,
-            &f.csrf,
-        );
+    let inbound = |qty: i64, handler: Option<&str>| {
+        let mut body = json!({"sku_id":1,"type":"IN","business_date":"2020-02-29","quantity":qty});
+        if let Some(name) = handler {
+            body["handler_name"] = json!(name);
+        }
+        let mut req = request("POST", "transactions", body, &f.sid, &f.csrf);
         req.headers_mut().insert(
             "idempotency-key",
             "00000000-0000-4000-8000-000000000001".parse().unwrap(),
         );
         req
     };
-    assert_eq!(send(&f.app, inbound(0, "测试")).await.status(), 422);
-    assert_eq!(send(&f.app, inbound(2, "　")).await.status(), 422);
+    assert_eq!(send(&f.app, inbound(0, None)).await.status(), 422);
     let (a, b) = tokio::join!(
-        send(&f.app, inbound(2, "测试")),
-        send(&f.app, inbound(2, "测试"))
+        send(&f.app, inbound(2, None)),
+        send(&f.app, inbound(2, Some("其他人")))
     );
     assert_eq!(a.status(), 201);
     assert_eq!(b.status(), 201);
@@ -291,16 +288,13 @@ async fn p1_upgrade_and_manual_inbound() {
         26
     );
     let list = data(
-        f.call(
-            "GET",
-            "transactions?type=IN&from=2020-02-29&to=2020-02-29&page_size=1",
-            Value::Null,
-        )
-        .await,
+        f.call("GET", "transactions?type=IN&page_size=1", Value::Null)
+            .await,
     )
     .await;
     assert_eq!(list["total"], 1);
     assert_eq!(list["items"][0]["business_no"], "TX-1");
+    assert_eq!(list["items"][0]["handler_name"], "测试");
     f.db.close().await;
 }
 

@@ -23,7 +23,7 @@ Rust 默认 stable 1.99.1，项目 rust-toolchain.toml 选已安装的 1.100.1�
 |[Tower](https://docs.rs/tower/latest/tower/) 0.5.3、[tower-sessions](https://docs.rs/tower-sessions/0.15.0/tower_sessions/) 0.15.0 MIT，tempfile 3.27.0 双许可|测试专用 oneshot、MemoryStore、临时文件，测试代码不进发行程序。验证 HttpOnly、Strict 及二次请求读取，未验证 SQLite 会话、轮换和撤销。|
 |[SQLx](https://docs.rs/sqlx/0.9.1/sqlx/) 0.9.1 双许可|关闭默认 feature，选 runtime-tokio、sqlite-bundled、migrate、macros。cargo tree --locked -e features -i libsqlite3-sys 确认 0.40.0 bundled，SQLite 3.54.1 编入 EXE。未选外置 DLL。|
 |[rust-embed](https://docs.rs/rust-embed/8.14.0/rust_embed/) 8.14.0 MIT|build.rs 监听 dist，release 嵌入原始资源。调试版可读磁盘。|
-|[tray-icon](https://docs.rs/tray-icon/0.29.0/tray_icon/) 0.29.0、[windows-sys](https://docs.rs/windows-sys/0.61.2/windows_sys/) 0.61.2 双许可|关闭 Linux 默认 feature，使用 Win32 消息循环与系统 API 绑定，不增加独立 GUI 运行时。原生菜单检查依赖当前版本窗口类名，升级须重测。|
+|[tray-icon](https://docs.rs/tray-icon/0.29.0/tray_icon/) 0.29.0、[windows-sys](https://docs.rs/windows-sys/0.61.2/windows_sys/) 0.61.2 双许可|关闭 Linux 默认 feature，使用 Win32 消息循环与系统 API 绑定，不增加独立 GUI 运行时。服务设置复用 windows-sys 的 Controls、Input_KeyboardAndMouse 绑定和系统 Common Controls v6，支持主题控件、文本边距和输入框联动。应用清单嵌入 EXE，无额外分发文件，体积增量和实际外观未测。原生菜单检查依赖当前版本窗口类名，升级须重测。|
 
 发布记录 [Axum](https://github.com/tokio-rs/axum/releases)、[Tokio](https://github.com/tokio-rs/tokio/releases)、[SQLx](https://github.com/launchbadge/sqlx/releases)、[Tower HTTP](https://github.com/tower-rs/tower-http/releases)、[Session](https://github.com/maxcountryman/tower-sessions/releases)、[tray-icon](https://github.com/tauri-apps/tray-icon/releases)。未单独测各 crate 的链接增量。实际命令、退出码、总体积与风险见 [P0 报告](P0_REPORT.md)。
 

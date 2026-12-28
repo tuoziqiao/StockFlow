@@ -122,13 +122,15 @@ cargo build --manifest-path backend/Cargo.toml --locked
 
 ## 一键打包
 
+发布新版本只需修改 [backend/Cargo.toml](backend/Cargo.toml) 的 `[package]` 下的 `version`。例如设置 `version = "1.0.0"` 后，安装包为 `release\StockFlow-Setup-1.0.0.exe`。打包时由 `cargo check` 自动同步 `backend/Cargo.lock`，后续 Clippy、测试和发布构建使用 `--locked`。
+
 先退出正在运行的 StockFlow，并停止 Vite，避免 Windows 文件占用。在项目根目录执行。
 
 ```powershell
 .\build.cmd
 ```
 
-[build.ps1](scripts/build.ps1) 会依次执行前端依赖安装、lint、类型检查、单测和生产构建，然后执行 Rust 格式检查、`cargo check`、Clippy、测试和 x64 MSVC Release 构建。任一步失败都会中止。通过后调用 NSIS 3 生成 **`release\StockFlow-Setup.exe`** 并打印安装包 SHA-256。
+[build.ps1](scripts/build.ps1) 会依次执行前端依赖安装、lint、类型检查、单测和生产构建，然后执行 Rust 格式检查、`cargo check`、Clippy、测试和 x64 MSVC Release 构建。任一步失败都会中止。通过后调用 NSIS 3 生成 **`release\StockFlow-Setup-<版本号>.exe`** 并打印安装包 SHA-256。
 
 将安装包复制到主机并双击安装。默认安装在当前用户的 `%LOCALAPPDATA%\Programs\StockFlow`，同时创建桌面和开始菜单快捷方式。安装完成后可选择启动。安装包仅包含程序文件，配置和数据库在首次启动时创建。
 

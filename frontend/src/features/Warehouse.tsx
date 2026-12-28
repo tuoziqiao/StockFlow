@@ -59,10 +59,16 @@ type Mode='IN'|'OUT'
 type Options={today:string,items:Pick<Sku,'id'|'product_id'|'product_name'|'specification'|'unit'|'current_stock'>[],parties:string[]}
 function Registration({user,kind,close}:UserProps&{kind:Mode,close:()=>void}){
   const options=useData<Options>('transactions/options')
+  const [date,setDate]=useState<string>()
   const [name,setName]=useState('')
   const [sku,setSku]=useState('')
   const [qty,setQty]=useState('')
   const items=options.data?.items??[]
+  const products=[...new Set(items.map(s=>s.product_name))]
+  function chooseProduct(value:string){
+    setName(value)
+    setSku('')
+  }
   const matches=items.filter(s=>s.product_name===name)
   const selected=matches.find(s=>String(s.id)===sku)??(matches.length===1?matches[0]:undefined)
   const inbound=kind==='IN'
@@ -73,11 +79,17 @@ function Registration({user,kind,close}:UserProps&{kind:Mode,close:()=>void}){
   return <Editor user={user} title={inbound?'新增入库':'新增出库'} close={close} submit={inbound?'确认入库':'确认出库'}
     disabled={!selected||!valid||invalid||options.isError}
     prepare={f=>({path:'transactions',idempotent:true,body:{business_date:text(f,'date'),type:kind,sku_id:selected?.id,quantity,
-      counterparty:text(f,'party'),handler_name:text(f,'handler'),remark:text(f,'remark')}})}>
+      counterparty:text(f,'party'),handler_name:inbound?undefined:text(f,'handler'),remark:text(f,'remark')}})}>
     {options.isError?retry(options.error,options.refetch):!options.data?<p>正在加载规格…</p>:!items.length?<p>暂无启用的规格，请先在产品管理中添加并启用规格。</p>:<>
-      <label>业务日期<input type="date" required name="date" max={options.data.today} defaultValue={options.data.today}/></label>
-      <label>产品名称<input required list="products" placeholder="搜索并选择产品" value={name} onChange={e=>{setName(e.target.value);setSku('')}}/></label>
-      <datalist id="products">{[...new Set(items.map(s=>s.product_name))].map(v=><option key={v} value={v}/>)}</datalist>
+      {inbound?<input type="hidden" name="date" value={options.data.today}/>:
+        <label>业务日期<input type="date" required name="date" max={options.data.today} value={date??options.data.today} onChange={e=>setDate(e.target.value)}/></label>}
+      {inbound?<label>产品名称<select required value={name} onChange={e=>chooseProduct(e.target.value)}>
+        <option value="">请选择产品</option>
+        {products.map(v=><option key={v} value={v}>{v}</option>)}
+      </select></label>:<>
+        <label>产品名称<input required list="products" placeholder="搜索并选择产品" value={name} onChange={e=>chooseProduct(e.target.value)}/></label>
+        <datalist id="products">{products.map(v=><option key={v} value={v}/>)}</datalist>
+      </>}
       <label>规格型号<select required disabled={!matches.length} value={selected?.id??''} onChange={e=>setSku(e.target.value)}>
         <option value="">请选择规格</option>{matches.map(s=><option value={s.id} key={s.id}>{s.specification||'无规格'}</option>)}</select></label>
       <label>数量 {selected&&'（'+selected.unit+'）'}<input required type="number" min="1" max="1000000000" step="1" value={qty} onChange={e=>setQty(e.target.value)}/></label>
@@ -85,7 +97,7 @@ function Registration({user,kind,close}:UserProps&{kind:Mode,close:()=>void}){
       {invalid&&<div role="alert">{inbound?'超出库存上限':'库存不足，可用 '+selected?.current_stock}</div>}
       <label>往来单位（选填）<input list="parties" name="party" maxLength={200}/></label>
       <datalist id="parties">{options.data.parties.map(p=><option key={p} value={p}/>)}</datalist>
-      <Field label="经办人" name="handler" value={user.display_name}/>
+      {!inbound&&<Field label="经办人" name="handler" value={user.display_name}/>}
       <label>备注（选填）<textarea name="remark" maxLength={500}/></label>
     </>}
   </Editor>
@@ -101,7 +113,7 @@ function Details({user,id,close}:UserProps&{id:number,close:()=>void}){
     {result.isError?retry(result.error,result.refetch):!t?<p>正在读取流水…</p>:<>
       <h3>{t.business_no} · {t.business_date} <Kind kind={t.type}/></h3>
       <strong>{t.product_name} / {t.specification||'无规格'} · {num(t.quantity)} {t.unit}</strong>
-      <p>SKU #{t.sku_id} · 登记后库存 {num(t.balance_after)} {t.unit}</p>
+      <p>登记后库存 {num(t.balance_after)} {t.unit}</p>
       <p>往来单位　{t.counterparty||'—'}</p><p>经办人　{t.handler_name||'—'}</p><p>备注　{t.remark||'—'}</p>
       {t.reverses_id&&<><p>冲销原因　{t.reversal_reason}</p><a href={'/transactions?detail='+t.reverses_id}>查看原流水 TX-{t.reverses_id}</a></>}
       {t.reversed_by&&<a href={'/transactions?detail='+t.reversed_by}>已冲销 · 查看 TX-{t.reversed_by}</a>}
@@ -109,6 +121,20 @@ function Details({user,id,close}:UserProps&{id:number,close:()=>void}){
       {reverse&&can&&<><p>冲销将追加今天的反向流水，库存将{effect}。</p><Field label="冲销原因" name="reason" max={500}/></>}
     </>}
   </Editor>
+}
+function SpecificationFilter({value,onChange}:{value:string,onChange:(id:string)=>void}){
+  const options=useData<{items:Pick<Sku,'id'|'product_name'|'specification'>[]}>('transactions/specifications')
+  const items=options.data?.items??[]
+  const missing=value&&!items.some(s=>String(s.id)===value)
+  return <>
+    <select aria-label="按产品和规格筛选" style={{maxWidth:'min(100%, 20rem)'}}
+      value={value} onChange={e=>onChange(e.target.value)}>
+      <option value="">全部产品和规格</option>
+      {missing&&<option value={value}>{options.isPending?'正在加载规格…':options.isError?'当前所选规格':'所选规格暂无流水'}</option>}
+      {items.map(s=><option key={s.id} value={s.id}>{s.product_name} / {s.specification||'无规格'}</option>)}
+    </select>
+    {options.isError&&retry(options.error,options.refetch)}
+  </>
 }
 export function Transactions({user}:UserProps){
   const filters=useFilters()
@@ -135,10 +161,10 @@ export function Transactions({user}:UserProps){
     {user.permissions.includes('transaction.in')&&<Button onPress={()=>set('IN')}>新增入库</Button>}</div>
     <Grid label="出入库登记" result={result} cols={cols} filters={filters} tools={<>
       <Search filters={filters}/>
+      <SpecificationFilter value={params.get('sku_id')??''} onChange={sku_id=>update({sku_id})}/>
       {(['from','to'] as const).map((k,i)=><label key={k}>{i?'至':'从'} <input type="date" value={params.get(k)??''} onChange={e=>update({[k]:e.target.value})}/></label>)}
       <select aria-label="业务类型" value={params.get('type')??''} onChange={e=>update({type:e.target.value})}><option value="">全部类型</option><option value="IN">入库</option><option value="OUT">出库</option></select>
       {Object.entries({counterparty:'往来单位',handler_name:'经办人',quantity:'数量'}).map(([k,label])=><input key={k} aria-label={label} placeholder={label} type={k==='quantity'?'number':'text'} value={params.get(k)??''} onChange={e=>update({[k]:e.target.value})}/>)}
-      <input aria-label="SKU 编号" placeholder="SKU 编号" type="number" min={1} value={params.get('sku_id')??''} onChange={e=>update({sku_id:e.target.value})}/>
     </>}/>
     {kind&&<Registration kind={kind} user={user} close={()=>set(undefined)}/>}
     {params.has('detail')&&<Details user={user} id={Number(params.get('detail'))} close={()=>update({detail:'',page:params.get('page')??'1'})}/>}

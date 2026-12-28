@@ -78,6 +78,7 @@ flowchart LR
 | GET | /inventory/{sku_id} | inventory.read |
 | GET | /inventory/export | inventory.export |
 | GET | /transactions | transaction.read |
+| GET | /transactions/specifications | transaction.read，按产品名称和规格选择已有流水的 SKU，包含已停用规格 |
 | GET | /transactions/{id} | transaction.read |
 | POST | /transactions | transaction.in 或 transaction.out（按 type） |
 | POST | /transactions/{id}/reverse | transaction.reverse |
@@ -115,6 +116,8 @@ flowchart LR
   "remark": ""
 }
 ```
+
+手工入库请求省略 `handler_name`，服务端忽略传入值并记录当前账号展示名。手工出库仍须提交该字段。
 
 POST /transactions 和 reverse/commit 请求头 `Idempotency-Key` 为 UUID（每个逻辑操作唯一）；同一个操作重试复用 key，修改业务数据必须新 key。客户端不能提供 actor_id、余额变化或管理员标识。返回 HTTP 201（重放返回原成功结果和原状态码）：
 ```json

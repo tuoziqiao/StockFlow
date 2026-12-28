@@ -320,6 +320,26 @@ pub(super) async fn balance(
 ) -> Result<Response> {
     list(app, h, Source::Inventory, Filters::default(), Some(id)).await
 }
+pub(super) async fn transaction_specifications(
+    State(app): State<App>,
+    h: HeaderMap,
+) -> Result<Response> {
+    let (session, _) = begin(&app, &h, "transaction.read", false).await?;
+    session.commit().await?;
+    // locked 表示已有流水，停用后仍需支持历史查询。
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT id, product_name, specification FROM ledger
+         WHERE locked ORDER BY product_name, specification, id",
+    )
+    .fetch_all(&app.db)
+    .await?;
+    let items: Vec<_> = rows
+        .into_iter()
+        .map(|(id, name, spec)| json!({"id":id,"product_name":name,"specification":spec}))
+        .collect();
+    Ok(data(json!({"items":items})))
+}
+
 pub(super) async fn transactions(
     State(app): State<App>,
     h: HeaderMap,

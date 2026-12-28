@@ -5,7 +5,7 @@ use std::{
 };
 use tray_icon::{
     Icon, TrayIconBuilder,
-    menu::{ContextMenu, IconMenuItem, Menu, MenuEvent, PredefinedMenuItem},
+    menu::{ContextMenu, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -61,43 +61,60 @@ pub fn run(
         );
     }
     use icons::Glyph::*;
-    let item = |text: &str, glyph: icons::Glyph| -> crate::config::Startup<IconMenuItem> {
-        Ok(IconMenuItem::new(text, !testing, Some(glyph.icon()?), None))
-    };
-    let status = IconMenuItem::new("服务状态", false, None, None);
-    let open = item("打开管理系统", Globe)?;
-    let copy = item("复制局域网地址", Copy)?;
-    let folder = item("打开数据目录", Folder)?;
-    let settings = item("服务设置", Settings)?;
+    // Bitmaps outlive the tray and its native menu (locals drop in reverse order).
+    let icons = icons::MenuIcons::new();
+    let item = |text: &str| MenuItem::new(text, !testing, None);
+    let status = MenuItem::new("服务状态", false, None);
+    let open = item("打开管理系统");
+    let copy = item("复制局域网地址");
+    let folder = item("打开数据目录");
+    let settings = item("服务设置");
     let code_label = "复制本机初始密码";
-    let code = item(code_label, Key)?;
-    code.set_enabled(setup.lock().map_err(|_| "初始化状态不可用")?.is_some());
-    let toggle = item("启动服务", Play)?;
-    let restart = item("重启服务", Restart)?;
-    let exit = IconMenuItem::new("退出", true, Some(Power.icon()?), None);
+    let code = MenuItem::new(code_label, true, None);
+    let toggle = item("启动服务");
+    let restart = item("重启服务");
+    let exit = MenuItem::new("退出", true, None);
     let menu = Menu::with_items(&[
         &status,
         &PredefinedMenuItem::separator(),
         &open,
         &copy,
         &folder,
-        &settings,
         &code,
         &PredefinedMenuItem::separator(),
+        &settings,
         &toggle,
         &restart,
+        &PredefinedMenuItem::separator(),
         &exit,
     ])?;
+    let mut show_code = setup.lock().map_err(|_| "初始化状态不可用")?.is_some();
+    let hide_code = || {
+        code.set_enabled(false);
+        if let Err(error) = menu.remove(&code) {
+            tracing::warn!(%error, "无法隐藏已失效的初始化菜单项");
+        }
+    };
+    if !show_code {
+        hide_code();
+    }
     let popup = menu.hpopupmenu();
+    for (entry, glyph) in [
+        (&open, Globe),
+        (&copy, Copy),
+        (&folder, Folder),
+        (&code, Key),
+        (&settings, Settings),
+        (&restart, Restart),
+        (&exit, Power),
+    ] {
+        icons.apply(&menu, entry, glyph);
+    }
     let tray = TrayIconBuilder::new()
         .with_tooltip(&config.server.brand)
         .with_icon(Icon::from_rgba(icons::TRAY_RGBA.to_vec(), 32, 32)?)
-        .with_menu(Box::new(menu))
+        .with_menu(Box::new(menu.clone()))
         .build()?;
-    // Windows renders the default menu entry in bold.
-    unsafe {
-        SetMenuDefaultItem(popup as _, 0, 1);
-    }
     let refresh = |service: &crate::Service<'_>,
                    server: &crate::config::Server|
      -> crate::config::Startup<()> {
@@ -112,22 +129,27 @@ pub fn run(
             .is_some_and(|r| r.shutdown.is_some());
         // Windows interprets a single ampersand as a menu mnemonic.
         let menu_brand = server.brand.replace('&', "&&");
-        status.set_text(format!("{menu_brand} {label}"));
+        status.set_text(format!("{menu_brand}\t{label}"));
         exit.set_text(format!("退出 {menu_brand}"));
-        status.set_icon(Some(glyph.icon()?));
+        icons.apply(&menu, &status, glyph);
         toggle.set_text(if active {
             "停止服务"
         } else {
             "启动服务"
         });
-        toggle.set_icon(Some(if active { Stop } else { Play }.icon()?));
+        icons.apply(&menu, &toggle, if active { Stop } else { Play });
+        // The first action follows the status and its separator.
+        unsafe { SetMenuDefaultItem(popup as _, if active && !testing { 2 } else { u32::MAX }, 1) };
         toggle.set_enabled(!testing && (active || service.running.is_none()));
         restart.set_enabled(!testing && active);
         open.set_enabled(!testing && active);
         let lan = service.running.as_ref().and_then(|r| r.lan_url.as_deref());
         copy.set_enabled(!testing && active && lan.is_some());
         copy.set_text(match lan {
-            Some(url) => format!("复制局域网地址    {url}"),
+            Some(url) => format!(
+                "复制局域网地址\t{}",
+                url.trim_start_matches("http://").trim_end_matches('/')
+            ),
             None if server.lan_ip().is_none() => "局域网未启用（服务设置）".into(),
             None => "局域网地址不可用".into(),
         });
@@ -254,10 +276,9 @@ pub fn run(
                     quitting = true;
                 }
             }
-            if code.is_enabled() && setup.lock().map_err(|_| "初始化状态不可用")?.is_none()
-            {
-                code.set_enabled(false);
-                code.set_text(code_label);
+            if show_code && setup.lock().map_err(|_| "初始化状态不可用")?.is_none() {
+                hide_code();
+                show_code = false;
             }
             if quitting {
                 if let Some(dir) = smoke {

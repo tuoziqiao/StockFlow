@@ -12,6 +12,7 @@ pub(super) struct Movement {
     quantity: i64,
     #[serde(default)]
     counterparty: String,
+    #[serde(default)]
     handler_name: String,
     #[serde(default)]
     remark: String,
@@ -123,7 +124,12 @@ async fn post_movement(app: &App, h: &HeaderMap, command: Command) -> Result<Res
     };
     a.require(action)?;
     let key = key(h)?;
-    m.handler_name = clean(&m.handler_name, 1, 100)?.to_owned();
+    if action == "transaction.in" {
+        // 入库经办人由服务端填写，账号改名不应影响同一请求的重试。
+        m.handler_name.clear();
+    } else {
+        m.handler_name = clean(&m.handler_name, 1, 100)?.to_owned();
+    }
     m.counterparty = clean(&m.counterparty, 0, 200)?.to_owned();
     m.remark = clean(&m.remark, 0, 500)?.to_owned();
     let payload = if let Some(id) = original {
@@ -171,6 +177,11 @@ async fn post_movement(app: &App, h: &HeaderMap, command: Command) -> Result<Res
         || !(1..=MAX).contains(&m.sku_id)
     {
         return Err(INVALID);
+    }
+    // 手工入库以提交时的业务日期为准，跨日重试仍优先返回原幂等结果。
+    if original.is_none() && m.kind == "IN" {
+        m.business_date = today.to_string();
+        m.handler_name = clean(&a.name, 1, 100)?.to_owned();
     }
     reconcile(&mut tx, m.sku_id).await?;
     let (name, spec, unit, active): (String, String, String, bool) =

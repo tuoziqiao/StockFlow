@@ -60,7 +60,7 @@
 .distribution progress{accent-color:var(--accent);height:10px;width:100%;min-width:0}
 .business a.recent{grid-template-columns:auto minmax(0,1fr) auto auto;color:var(--foreground)}
 .recent time{font-size:12px;color:var(--muted)}
-.roles{display:grid;grid-template-columns:216px minmax(0,1fr)}
+.role-layout{display:grid;grid-template-columns:216px minmax(0,1fr)}
 .role-list{background:var(--subtle);padding:12px;max-height:76vh;overflow:auto}
 .role-list button{display:block;text-align:left;width:100%;padding:8px;overflow-wrap:anywhere}
 .role-list button[aria-pressed=true]{background:var(--selected);color:var(--link)}
@@ -102,7 +102,7 @@
   .tools input.input{width:100%}
   .business .tools :is(input,select),.editor :is(input:not([type=checkbox]),select),.check,.panel td a{min-height:44px}
   .panel td a{display:inline-flex;align-items:center}
-  .roles{display:block}
+  .role-layout{display:block}
   .role-list{display:flex;overflow:auto}
   .role-list button{width:auto;white-space:nowrap}
   .editor{--edge:12px;border-radius:16px}

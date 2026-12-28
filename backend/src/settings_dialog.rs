@@ -1,6 +1,9 @@
 use crate::config::{self, Startup};
 use std::net::{Ipv4Addr, UdpSocket};
-use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
+use windows_sys::Win32::{
+    Foundation::HWND,
+    UI::{Controls::EM_SETMARGINS, Input::KeyboardAndMouse::EnableWindow, WindowsAndMessaging::*},
+};
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
@@ -22,88 +25,42 @@ pub fn report(brand: &str, text: &str) {
 fn template(brand: &str) -> Vec<u32> {
     let style =
         WS_POPUP | WS_CAPTION | WS_SYSMENU | (DS_CENTER | DS_MODALFRAME | DS_SETFONT) as u32;
+    let edit = WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL as u32;
+    let group = BS_GROUPBOX as u32;
+    // Dialog units scale with the dialog font. Keep labels above single-line edits.
+    #[rustfmt::skip]
+    let controls = [
+        (100, 0x80, 12,  8, 262, 58, group, "基本设置"),
+        (102, 0x82, 24, 23, 154, 11, 0, "品牌名称"),
+        (12,  0x81, 24, 37, 154, 15, edit, ""),
+        (101, 0x82, 190, 23, 72, 11, 0, "启动端口"),
+        (11,  0x81, 190, 37, 72, 15, edit | ES_NUMBER as u32, ""),
+        (105, 0x80, 12, 74, 262, 99, group, "局域网访问"),
+        (13,  0x80, 24, 88, 238, 13, WS_TABSTOP | BS_AUTOCHECKBOX as u32, "允许可信局域网内的设备访问"),
+        (104, 0x82, 24, 109, 238, 11, 0, "本机 IPv4 地址"),
+        (14,  0x81, 24, 123, 238, 15, edit, ""),
+        (103, 0x82, 24, 145, 238, 23, 0, "HTTP 会明文传输密码和业务数据。\r\n请仅在可信网络中开启，并确认网卡地址。"),
+        (106, 0x82, 14, 182, 260, 24, 0, "修改端口或局域网设置后，服务会自动重启。\r\n修改品牌名称后，请刷新网页。"),
+        (1,   0x80, 148, 213, 60, 19, WS_TABSTOP | BS_DEFPUSHBUTTON as u32, "保存"),
+        (2,   0x80, 214, 213, 60, 19, WS_TABSTOP, "取消"),
+    ];
     let mut words = vec![
         style as u16,
         (style >> 16) as u16,
         0,
         0,
-        10,
+        controls.len() as u16,
         0,
         0,
-        246,
-        190,
+        286,
+        244,
         0,
         0,
     ];
     words.extend(wide(&format!("{brand} · 服务设置")));
-    words.push(10);
-    words.extend(wide("MS Shell Dlg 2"));
-    for (id, class, x, y, w, h, flags, label) in [
-        (101, 0x82, 12, 16, 64, 14, 0, "启动端口"),
-        (
-            11,
-            0x81,
-            80,
-            12,
-            152,
-            18,
-            WS_TABSTOP | WS_BORDER | ES_NUMBER as u32,
-            "",
-        ),
-        (102, 0x82, 12, 44, 68, 14, 0, "品牌名"),
-        (
-            12,
-            0x81,
-            80,
-            40,
-            152,
-            18,
-            WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL as u32,
-            "",
-        ),
-        (
-            13,
-            0x80,
-            12,
-            67,
-            220,
-            14,
-            WS_TABSTOP | BS_AUTOCHECKBOX as u32,
-            "允许可信局域网内的设备访问",
-        ),
-        (104, 0x82, 12, 94, 68, 14, 0, "本机 IPv4"),
-        (
-            14,
-            0x81,
-            80,
-            90,
-            152,
-            18,
-            WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL as u32,
-            "",
-        ),
-        (
-            103,
-            0x82,
-            12,
-            116,
-            222,
-            40,
-            0,
-            "请确认所选网卡地址。HTTP 明文传输密码和业务数据。更改网络设置后服务会自动重启。保存品牌名后请刷新网页。",
-        ),
-        (
-            1,
-            0x80,
-            110,
-            160,
-            58,
-            20,
-            WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
-            "保存",
-        ),
-        (2, 0x80, 174, 160, 58, 20, WS_TABSTOP, "取消"),
-    ] {
+    words.push(9);
+    words.extend(wide("Microsoft YaHei UI"));
+    for (id, class, x, y, w, h, flags, label) in controls {
         if words.len() % 2 != 0 {
             words.push(0)
         }
@@ -160,12 +117,27 @@ unsafe extern "system" fn handler(hwnd: HWND, msg: u32, w: usize, l: isize) -> i
             WM_INITDIALOG => {
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, l);
                 let values = &*(l as *const Values);
+                for id in [11, 12, 14] {
+                    SendDlgItemMessageW(
+                        hwnd,
+                        id,
+                        EM_SETMARGINS,
+                        (EC_LEFTMARGIN | EC_RIGHTMARGIN) as usize,
+                        6 | (6 << 16),
+                    );
+                }
                 SetDlgItemTextW(hwnd, 11, wide(&values.port.to_string()).as_ptr());
                 SetDlgItemTextW(hwnd, 12, wide(&values.brand).as_ptr());
                 SendDlgItemMessageW(hwnd, 13, BM_SETCHECK, usize::from(values.lan.is_some()), 0);
+                EnableWindow(GetDlgItem(hwnd, 14), i32::from(values.lan.is_some()));
                 if let Some(ip) = values.lan.or_else(suggested_ip) {
                     SetDlgItemTextW(hwnd, 14, wide(&ip.to_string()).as_ptr());
                 }
+                1
+            }
+            WM_COMMAND if w == 13 && l != 0 => {
+                let enabled = SendDlgItemMessageW(hwnd, 13, BM_GETCHECK, 0, 0) == 1;
+                EnableWindow(GetDlgItem(hwnd, 14), i32::from(enabled));
                 1
             }
             WM_COMMAND if w == IDOK as usize => {

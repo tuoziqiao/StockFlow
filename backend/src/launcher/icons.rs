@@ -1,5 +1,8 @@
-use tray_icon::menu::{BadIcon, Icon};
+use std::ptr::null_mut;
+use tray_icon::menu::{ContextMenu, Menu, MenuItem};
+use windows_sys::Win32::{Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum Glyph {
     Check,
     Globe,
@@ -33,15 +36,16 @@ fn raster(size: u32, color: [u8; 3], contains: impl Fn(f32, f32) -> bool) -> Vec
 }
 
 impl Glyph {
-    pub(super) fn icon(&self) -> Result<Icon, BadIcon> {
+    fn pixels(self, size: u32) -> Vec<u8> {
         use Glyph::*;
         let color = match self {
-            Check => [15, 157, 76],
+            Check | Play => [14, 134, 86],
+            Globe => [20, 100, 198],
             Power => [222, 49, 49],
             Stop => [197, 115, 22],
             _ => [43, 53, 66],
         };
-        let pixels = raster(16, color, |x, y| {
+        raster(size, color, |x, y| {
             let r = x.hypot(y);
             let ring = (r - 6.0).abs() < 0.7;
             let square =
@@ -79,9 +83,107 @@ impl Glyph {
                         || (x.abs() < 0.75 && (-7.0..0.0).contains(&y))
                 }
             }
-        });
-        Icon::from_rgba(pixels, 16, 16)
+        })
     }
+}
+
+// Native MenuItem handles layout and input. Give the symbol breathing room
+// inside its bitmap so Windows measures the full row, including padding.
+pub(super) struct MenuIcons(Vec<(Glyph, HBITMAP)>);
+
+impl MenuIcons {
+    pub(super) fn new() -> Self {
+        use Glyph::*;
+        // SAFETY: the desktop DC is borrowed only to obtain the process DPI.
+        let dpi = unsafe {
+            let dc = GetDC(null_mut());
+            if dc.is_null() {
+                96
+            } else {
+                let dpi = GetDeviceCaps(dc, LOGPIXELSY as i32);
+                ReleaseDC(null_mut(), dc);
+                dpi.clamp(96, 480) as u32
+            }
+        };
+        let mut icons = Self(Vec::new());
+        for glyph in [
+            Check, Globe, Copy, Folder, Settings, Key, Play, Stop, Restart, Power,
+        ] {
+            if let Some(bitmap) = bitmap(glyph, dpi) {
+                icons.0.push((glyph, bitmap));
+            }
+        }
+        icons
+    }
+
+    pub(super) fn apply(&self, menu: &Menu, entry: &MenuItem, glyph: Glyph) {
+        let Some(index) = menu.items().iter().position(|item| item.id() == entry.id()) else {
+            return;
+        };
+        let Some((_, bitmap)) = self.0.iter().find(|(g, _)| *g == glyph) else {
+            return;
+        };
+        let info = MENUITEMINFOW {
+            cbSize: size_of::<MENUITEMINFOW>() as u32,
+            fMask: MIIM_BITMAP,
+            hbmpItem: *bitmap,
+            ..Default::default()
+        };
+        // SAFETY: only attach a bitmap, leaving the control's type, ID and state intact.
+        unsafe { SetMenuItemInfoW(menu.hpopupmenu() as _, index as u32, 1, &info) };
+    }
+}
+
+impl Drop for MenuIcons {
+    fn drop(&mut self) {
+        for (_, bitmap) in self.0.drain(..) {
+            // SAFETY: the native menu has already been destroyed.
+            unsafe { DeleteObject(bitmap) };
+        }
+    }
+}
+
+fn bitmap(glyph: Glyph, dpi: u32) -> Option<HBITMAP> {
+    let side = (30 * dpi / 96) as usize;
+    let size = (16 * dpi / 96) as usize;
+    let inset = (side - size) / 2;
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: side as i32,
+            biHeight: -(side as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut bits = null_mut();
+    // SAFETY: top-down 32-bit DIB, each scanline has exactly side BGRA pixels.
+    let handle =
+        unsafe { CreateDIBSection(null_mut(), &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0) };
+    if handle.is_null() {
+        return None;
+    }
+    if bits.is_null() {
+        unsafe { DeleteObject(handle) };
+        return None;
+    }
+    let dst = unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), side * side * 4) };
+    dst.fill(0);
+    for (i, pixel) in glyph.pixels(size as u32).chunks_exact(4).enumerate() {
+        let offset = ((inset + i / size) * side + inset + i % size) * 4;
+        let alpha = pixel[3];
+        let premul = |v: u8| (u16::from(v) * u16::from(alpha) / 255) as u8;
+        dst[offset..offset + 4].copy_from_slice(&[
+            premul(pixel[2]),
+            premul(pixel[1]),
+            premul(pixel[0]),
+            alpha,
+        ]);
+    }
+    Some(handle)
 }
 
 pub(super) const TRAY_RGBA: &[u8; 32 * 32 * 4] = include_bytes!("jht.rgba");

@@ -35,19 +35,24 @@ Push-Location "$root/backend"
 $previous=$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS
 try {
     Invoke-StockFlowTool cargo @('fmt','--check')
-    Invoke-StockFlowTool cargo @('check','--locked')
+    # Let Cargo reconcile the local package version before the locked steps.
+    Invoke-StockFlowTool cargo @('check')
+    $metadata = & cargo metadata --format-version 1 --no-deps --locked
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot read Cargo package metadata.' }
+    $package = ($metadata | ConvertFrom-Json).packages | Where-Object { $_.name -eq 'stockflow' }
+    $version = $package.version
+    if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
+        throw 'Expected a major.minor.patch version in backend/Cargo.toml.'
+    }
+    $installer = "StockFlow-Setup-$version.exe"
     Invoke-StockFlowTool cargo @('clippy','--locked','--all-targets','--all-features','--','-D','warnings')
     Invoke-StockFlowTool cargo @('test','--locked','--','--nocapture')
     if ($StaticCrt) { $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="$previous -C target-feature=+crt-static" }
     Invoke-StockFlowTool cargo @('build','--release','--locked','--target','x86_64-pc-windows-msvc')
-    $manifest = Get-Content -LiteralPath Cargo.toml -Raw
-    if ($manifest -notmatch '(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"') {
-        throw 'Missing application version in Cargo.toml'
-    }
-    $version = $Matches[1]
     New-Item -ItemType Directory -Force "$root/release" | Out-Null
-    Invoke-StockFlowTool $compiler @('/V2', "/DAPP_VERSION=$version", "$root/installer/setup.nsi")
-    Get-FileHash -LiteralPath "$root/release/StockFlow-Setup.exe"
+    Invoke-StockFlowTool $compiler @('/V2', "/DAPP_VERSION=$version", "/DOUTPUT_FILE=$installer", "$root/installer/setup.nsi")
+    Get-FileHash -LiteralPath "$root/release/$installer"
+    Write-Host "Built release\$installer"
 } finally {
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS=$previous
     Pop-Location
