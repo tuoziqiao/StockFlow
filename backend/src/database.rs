@@ -123,7 +123,7 @@ pub async fn prepare(root: &Path) -> Startup<SqlitePool> {
     MIGRATIONS.run(&pool).await?;
     let valid:bool=sqlx::query_scalar("SELECT (SELECT count(*) FROM permissions)=17 AND
     (SELECT count(*) FROM roles WHERE is_builtin=1 AND code IN ('ADMIN','OPERATOR','VIEWER'))=3 AND
-    (SELECT count(*) FROM role_permissions rp JOIN roles r ON r.id=rp.role_id WHERE r.code='ADMIN')=17 AND
+    (SELECT count(*) FROM role_permissions rp JOIN roles r ON r.id=rp.role_id WHERE r.code='ADMIN' AND rp.permission_code='role.manage')=1 AND
     (NOT EXISTS(SELECT 1 FROM users) OR EXISTS(SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.is_active=1 AND r.code='ADMIN'))").fetch_one(&pool).await?;
     if !valid {
         return Err("权限种子或管理员状态异常".into());

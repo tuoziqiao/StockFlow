@@ -91,7 +91,7 @@ flowchart LR
 | PUT | /users/{id}/roles | user.manage；可授予哪些角色需严格检查 |
 | POST | /users/{id}/reset-password, /users/{id}/revoke-sessions | user.manage |
 | GET | /roles, /permissions | role.manage；账号分配读取角色列表允许 user.manage（只读） |
-| POST/PATCH/DELETE | /roles, /roles/{id} | role.manage；预置角色不可变，已分配自定义角色不得直接删除 |
+| POST/PATCH/DELETE | /roles, /roles/{id} | role.manage；仅管理员可写，预置角色仅允许修改权限，ADMIN 必须保留 role.manage，已分配自定义角色不得直接删除 |
 | PUT | /roles/{id}/permissions | role.manage |
 | GET | /audit | audit.read |
 | GET | /imports/{kind}/template | import.manage；kind=opening 或 transactions |
@@ -140,7 +140,7 @@ current_stock 是当次提交后余额快照，重放不会重新扣减，前端
 - 密码使用 Argon2id + 独立随机 salt 和 PHC 字符串；成本以目标设备基准测试，校准且不能随意降级；长度建议 6..128 字符，无固定默认密码、不存明文、重置临时密码首次登录强制改密。登录失败使用相同错误描述；限制按 IP + 账号，避免账号枚举；密码哈希放阻塞任务池并限制并发。
 - 高熵不可预测 session ID，Cookie HttpOnly、SameSite=Strict、Path=/、不设置 Domain；TLS 下 Secure 强制，HTTP 模式不得伪称有传输加密。Cookie 值不放 localStorage；服务端 SQLite 存储，可优先存 session ID 的摘要。登录/改密轮换；空闲 30 分钟、绝对 12 小时（可配置）；定期清除过期会话。
 - 双重 CSRF 防线：每次状态变更校验精确 Origin/Host（非可信 origin 拒绝；缺失默认拒绝），会话绑定的 CSRF token 放 X-CSRF-Token，常量时间校验。启用 DNS rebinding 防护：仅允许已配置本机/局域网 Host 与端口，适配多网卡时由管理员确认；拒绝跨站认证请求。禁止生产任意 CORS，开发 Vite proxy 同源。
-- 服务端按当前 RBAC 判定权限，写入在事务中再次核对操作用户和权限版本，避免撤权竞态。角色权限/账号调整、最后管理员校验、会话撤销原子化。用户/角色管理权限可涉及提权：只有当前授权能力允许的范围可授予，管理员预置角色的授予/移除只允许现有管理员；禁止普通账号为自己扩大权限。
+- 服务端按当前 RBAC 判定权限，写入在事务中再次核对操作用户和权限版本，避免撤权竞态。角色权限/账号调整、最后管理员校验、会话撤销原子化。用户/角色管理权限可涉及提权：除管理员恢复 ADMIN 自身权限外，只有当前授权能力允许的范围可授予，管理员预置角色的授予/移除只允许现有管理员；禁止普通账号为自己扩大权限。
 - CSP（仅同源资源；HeroUI 样式所需例外必须最小化验证）、X-Content-Type-Options: nosniff、frame-ancestors 'none'、Referrer-Policy: no-referrer。拒绝上传任意路径，备份下载按服务端 ID 解析，禁止 path traversal。文件 IO、Excel 解析与重任务使用受限 spawn_blocking 并设置体积、并发、时间预算。
 - 所有带认证数据响应 no-store。静态文件按哈希资源缓存；日志不含密钥、用户名以外的敏感字段，不记录完整表单。审计保存业务必要信息。
 

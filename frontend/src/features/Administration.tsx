@@ -82,7 +82,7 @@ function Matrix({permissions,role,readonly=false}:{permissions:Permission[],role
   const groups=[['仓库业务','dashboard inventory transaction product import'],['系统管理','user role audit backup settings']]
   return <div className="matrix">{groups.map(([title,domains])=><fieldset key={title}><legend>{title}</legend>
     {permissions.filter(([code])=>domains.split(' ').includes(code.split('.')[0])).map(([code,name])=>
-      <label className="check" key={code}><input type="checkbox" name="permission" value={code} disabled={readonly} defaultChecked={role?.permissions.includes(code)}/>{name}<small>{code}</small></label>)}
+      <label className="check" key={code}><input type="checkbox" name="permission" value={code} disabled={readonly||(role?.code==='ADMIN'&&code==='role.manage')} defaultChecked={role?.permissions.includes(code)}/>{name}<small>{code}</small></label>)}
   </fieldset>)}</div>
 }
 export function Roles({user}:UserProps){
@@ -95,14 +95,14 @@ export function Roles({user}:UserProps){
   if(!roles.data||!permissions.data)return <p role="status">正在读取权限…</p>
   const r=roles.data.find(r=>r.id===id)??roles.data[0]
   if(!r)return <p>暂无角色</p>
-  const editable=user.is_admin&&!r.is_builtin
+  const editingPreset=mode==='edit'&&r.is_builtin
   return <><div className="heading"><h1>角色权限</h1>{user.is_admin&&<Button onPress={()=>set('create')}>新增角色</Button>}</div>
     <section className="role-layout"><div className="role-list">{roles.data.map(role=>
       <button key={role.id} aria-pressed={role.id===r.id} onClick={()=>select(role.id)}>{role.name}</button>)}</div>
-      <div className="p-5"><div className="heading"><h2>{r.name}</h2>{editable&&<>
+      <div className="p-5"><div className="heading"><h2>{r.name}</h2>{user.is_admin&&<>
         <Button variant="secondary" onPress={()=>set('edit')}>编辑权限</Button>
-        <Button variant="danger-soft" onPress={()=>set('remove')}>删除角色</Button></>}</div>
-        <p>{r.is_builtin?'系统预置角色，权限只读。':'修改权限后，关联账号需要重新登录。'}</p>
+        {!r.is_builtin&&<Button variant="danger-soft" onPress={()=>set('remove')}>删除角色</Button>}</>}</div>
+        <p>{r.is_builtin&&'系统预置角色，不可改名或删除。'}修改权限后，关联账号需要重新登录。</p>
         <Matrix key={JSON.stringify(r)} role={r} permissions={permissions.data} readonly/>
       </div>
     </section>
@@ -111,12 +111,14 @@ export function Roles({user}:UserProps){
       after={value=>select(mode==='remove'?undefined:value)}
       prepare={f=>{
         const codes=f.getAll('permission').map(String)
+        if(editingPreset&&r.code==='ADMIN')codes.push('role.manage')
         if(mode==='remove')return {method:'DELETE',path:'roles/'+r.id,body:{},confirm:'确认删除角色“'+r.name+'”？'}
         return {path:mode==='create'?'roles':'roles/'+r.id,method:mode==='create'?'POST':'PATCH',
-          body:{name:text(f,'name'),permissions:codes},confirm:(codes.includes('role.manage')?'包含角色管理权限，仅授予可信账号。':'')+'确认保存角色和权限？'}
+          body:{name:editingPreset?r.name:text(f,'name'),permissions:codes},confirm:editingPreset&&r.code==='ADMIN'?'修改管理员权限将使所有管理员重新登录，包括当前账号。确认保存？':(codes.includes('role.manage')?'包含角色管理权限，仅授予可信账号。':'')+'确认保存角色和权限？'}
       }}>
       {mode==='remove'?<p>将删除“{r.name}”。仍有关联账号的角色无法删除。</p>:<>
-        <Field name="name" label="角色名称" value={mode==='edit'?r.name:''}/>
+        {editingPreset?<p>角色名称 · {r.name}{r.code==='ADMIN'&&'（必须保留管理角色权限）'}</p>:
+          <Field name="name" label="角色名称" value={mode==='edit'?r.name:''}/>}
         <Matrix permissions={permissions.data} role={mode==='edit'?r:undefined}/>
       </>}
     </Editor>}

@@ -46,7 +46,7 @@ pub async fn remove(State(app): State<App>, h: HeaderMap, Path(id): Path<i64>) -
     save(&app, &h, Some(id), None).await
 }
 
-// 内置矩阵只读。权限变更触发 0003 中的会话撤销，与审计共用事务。
+// 预置角色只允许修改权限。权限变更触发 0003 中的会话撤销，与审计共用事务。
 async fn save(
     app: &App,
     h: &HeaderMap,
@@ -59,14 +59,20 @@ async fn save(
     if !a.admin {
         return Err(DENIED);
     }
-    if let Some(id) = target
-        && sqlx::query_scalar::<_, bool>("SELECT is_builtin FROM roles WHERE id=?")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(MISSING)?
-    {
-        return Err(DENIED);
+    let mut builtin = false;
+    let mut admin_role = false;
+    if let Some(id) = target {
+        let (code, name, preset): (String, String, bool) =
+            sqlx::query_as("SELECT code,name,is_builtin FROM roles WHERE id=?")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(MISSING)?;
+        builtin = preset;
+        admin_role = code == "ADMIN";
+        if builtin && input.as_ref().is_none_or(|role| role.name != name) {
+            return Err(DENIED);
+        }
     }
     let now = auth::now()?;
     let (id, action, summary) = if let Some(role) = input {
@@ -75,12 +81,21 @@ async fn save(
             return Err(INVALID);
         }
         let id = if let Some(id) = target {
-            sqlx::query("UPDATE roles SET name=?,updated_at=? WHERE id=?")
-                .bind(name)
-                .bind(&now)
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
+            if admin_role && !role.permissions.iter().any(|p| p == "role.manage") {
+                return Err(ApiError(
+                    StatusCode::CONFLICT,
+                    "ADMIN_ROLE_MANAGE_REQUIRED",
+                    "管理员必须保留管理角色权限",
+                ));
+            }
+            if !builtin {
+                sqlx::query("UPDATE roles SET name=?,updated_at=? WHERE id=?")
+                    .bind(name)
+                    .bind(&now)
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
             id
         } else {
             sqlx::query("INSERT INTO roles(code,name,created_at,updated_at) VALUES(?,?,?,?)")
@@ -107,8 +122,20 @@ async fn save(
             }
         }
         for p in &role.permissions {
-            a.require(p)?;
             if !existing.contains(p) {
+                // 管理员可恢复本角色已撤销的权限，其他角色仍受授予范围限制。
+                if admin_role {
+                    if sqlx::query("SELECT 1 FROM permissions WHERE code=?")
+                        .bind(p)
+                        .fetch_optional(&mut *tx)
+                        .await?
+                        .is_none()
+                    {
+                        return Err(INVALID);
+                    }
+                } else {
+                    a.require(p)?;
+                }
                 sqlx::query("INSERT INTO role_permissions VALUES(?,?)")
                     .bind(id)
                     .bind(p)
