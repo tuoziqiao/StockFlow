@@ -87,9 +87,7 @@ fn filtered(
     } else {
         b.push(if count { "count(*)" } else { source.fields() });
     }
-    b.push(" FROM ")
-        .push(source.table())
-        .push(" WHERE 1=1");
+    b.push(" FROM ").push(source.table()).push(" WHERE 1=1");
     if let Some(n) = id {
         b.push(" AND id=").push_bind(n);
     }

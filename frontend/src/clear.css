@@ -50,7 +50,9 @@ body {
 }
 .workspace aside {overflow-x:hidden}
 .workspace.compact aside nav a {justify-content:center}
-.workspace.compact aside .brand {margin-left:8px}
+.workspace.compact aside .brand {margin-left:0;justify-content:center;gap:0}
+.workspace.compact aside .brand img {width:36px;height:auto;max-width:100%}
+.workspace.compact aside .brand span {display:none}
 .workspace aside .brand {height:56px;flex:none}
 .workspace nav small {margin:20px 8px 8px;font-weight:500}
 .workspace nav a {min-height:40px;border-radius:12px;transition:background .16s,scale .16s}

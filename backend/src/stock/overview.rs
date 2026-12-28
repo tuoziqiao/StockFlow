@@ -53,7 +53,9 @@ pub(super) async fn dashboard(State(app): State<App>, h: HeaderMap) -> Result<Re
             if range == 7 && date < week_start {
                 continue;
             }
-            let totals = product_flow.entry((product_id, unit.clone(), range)).or_default();
+            let totals = product_flow
+                .entry((product_id, unit.clone(), range))
+                .or_default();
             totals[direction] += i128::from(quantity);
         }
         let values = daily.entry((date, unit)).or_default();

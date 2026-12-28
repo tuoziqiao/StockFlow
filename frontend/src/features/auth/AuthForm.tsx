@@ -56,7 +56,7 @@ export function AuthForm({mode,user}:Props) {
   }
   return <section className="auth-panel">
     <h1>{title}</h1>
-    {setup && <p>请在 Windows 托盘中右键单击 StockFlow，选择「查看本机初始化码」。初始化后仅限本机登录。</p>}
+    {setup && <p>请在 Windows 系统托盘中右键单击「{brand}」图标，选择「查看本机初始化码」。初始化后仅限本机登录。</p>}
     {change && <p>{user?.must_change_password ? '首次登录须更换临时密码。' : '保存后，其他设备将退出登录。'}</p>}
     {login && location.hash === '#created' && <p role="status">管理员已创建，请登录。</p>}
     {change && location.search === '?updated=1' && <p role="status">密码已更新。</p>}

@@ -1,4 +1,5 @@
 use serde::Deserialize;
+use std::net::Ipv4Addr;
 use std::{fs, io::Write, path::Path};
 
 pub type Startup<T> = Result<T, Box<dyn std::error::Error>>;
@@ -59,6 +60,12 @@ struct Backup {
     retention_count: u16,
 }
 
+impl Server {
+    pub fn lan_ip(&self) -> Option<Ipv4Addr> {
+        self.allowed_hosts.first()?.parse().ok()
+    }
+}
+
 pub fn load(root: &Path) -> Startup<Config> {
     let path = root.join("config.toml");
     if !path.try_exists()? {
@@ -69,12 +76,13 @@ pub fn load(root: &Path) -> Startup<Config> {
     let cfg: Config =
         toml::from_str(&fs::read_to_string(path)?).map_err(|_| "config.toml 格式或字段错误")?;
     validate_brand(&cfg.server.brand)?;
-    if cfg.server.port == 0
-        || cfg.server.lan_enabled
-        || !cfg.server.allowed_hosts.is_empty()
-        || cfg.server.timezone != "Asia/Shanghai"
+    if cfg.server.port == 0 || cfg.server.timezone != "Asia/Shanghai" {
+        return Err("请设置有效端口和 Asia/Shanghai 时区".into());
+    }
+    if cfg.server.allowed_hosts.len() != usize::from(cfg.server.lan_enabled)
+        || (cfg.server.lan_enabled && !cfg.server.lan_ip().is_some_and(|ip| ip.is_private()))
     {
-        return Err("P1 只允许本机、有效端口与 Asia/Shanghai".into());
+        return Err("启用局域网时，请在 allowed_hosts 中设置一个本机私有 IPv4 地址".into());
     }
     if !(1..=168).contains(&cfg.session.absolute_hours)
         || !(1..=cfg.session.absolute_hours * 60).contains(&cfg.session.idle_minutes)
@@ -96,7 +104,7 @@ pub fn load(root: &Path) -> Startup<Config> {
 }
 
 fn default_brand() -> String {
-    "StockFlow".into()
+    "仓库管理平台".into()
 }
 
 pub fn validate_brand(value: &str) -> Startup<()> {
@@ -107,9 +115,11 @@ pub fn validate_brand(value: &str) -> Startup<()> {
     Ok(())
 }
 
-pub fn save(root: &Path, port: u16, brand: &str) -> Startup<()> {
+pub fn save(root: &Path, port: u16, brand: &str, lan: Option<Ipv4Addr>) -> Startup<Server> {
     validate_brand(brand)?;
     let mut config = load(root)?;
+    config.server.lan_enabled = lan.is_some();
+    config.server.allowed_hosts = lan.into_iter().map(|ip| ip.to_string()).collect();
     config.server.port = port;
     config.server.brand = brand.to_owned();
     let text = toml::to_string_pretty(&config)?;
@@ -124,5 +134,6 @@ pub fn save(root: &Path, port: u16, brand: &str) -> Startup<()> {
     if result.is_err() {
         let _ = fs::remove_file(tmp);
     }
-    Ok(result?)
+    result?;
+    Ok(config.server)
 }

@@ -14,6 +14,16 @@ pub fn single<'a>(headers: &'a HeaderMap, key: &str) -> Option<&'a str> {
     values.next().is_none().then_some(value)
 }
 
+#[derive(Clone)]
+pub struct LanEnabled;
+
+#[derive(Clone)]
+pub struct LanHost(pub String);
+
+pub fn authority(ip: std::net::Ipv4Addr, port: u16) -> String {
+    if port == 80 { ip.to_string() } else { format!("{ip}:{port}") }
+}
+
 pub async fn guard(
     State(app): State<App>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -28,9 +38,15 @@ pub async fn guard(
         let headers=req.headers();
         let host=single(headers,"host").unwrap_or_default();
         let write=!matches!(*req.method(),Method::GET|Method::HEAD);
-        let allowed=host==app.host || (app.dev && host=="127.0.0.1:5173");
+        // The LAN marker is attached only to the selected adapter's listener.
+        let allowed = if let Some(lan) = req.extensions().get::<LanHost>() {
+            host == lan.0 && matches!(peer, SocketAddr::V4(addr) if addr.ip().is_private())
+                && req.uri().path() != "/api/v1/setup"
+        } else {
+            peer.ip().is_loopback() && (host == app.host || (app.dev && host == "127.0.0.1:5173"))
+        };
         let origin=format!("http://{host}");
-        let valid=peer.ip().is_loopback() && allowed && (!write || single(headers,"origin")==Some(origin.as_str()));
+        let valid=allowed && (!write || single(headers,"origin")==Some(origin.as_str()));
         let api=req.uri().path().starts_with("/api/");
         let mut res=if !valid {DENIED.into_response()} else {
             next.run(req).await

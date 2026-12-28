@@ -8,12 +8,12 @@ import { AuthForm } from './features/auth/AuthForm'
 import './style.css'
 import './business.css'
 import './clear.css'
-import { BrandName } from './lib/brand'
+import { BrandName, defaultBrand } from './lib/brand'
 import { Daylight, Theme } from './layouts/Appearance'
 
 function App() {
   const session = useQuery({ queryKey:['session'], queryFn:identity, refetchOnWindowFocus:'always' })
-  const brand = session.data?.brand || 'StockFlow'
+  const brand = session.data?.brand || defaultBrand
   useEffect(() => { document.title = brand + ' · 仓库管理' }, [brand])
   const mode = session.data?.mode
   const home=session.data?.mode==='signed'?landing(session.data.user):'/account'

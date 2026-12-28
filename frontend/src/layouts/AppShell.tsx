@@ -14,7 +14,7 @@ import { Theme } from './Appearance'
 
 export function Brand() {
   const name = useBrand()
-  return <strong className="brand" title={name}><img src="/icon.svg" width="24" alt=""/><span className="truncate">{name}</span></strong>
+  return <strong className="brand" title={name}><img src="/jht-logo.png" width="48" height="29" className="shrink-0" alt="JHT"/><span className="truncate">{name}</span></strong>
 }
 
 const business=[

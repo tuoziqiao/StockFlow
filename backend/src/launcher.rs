@@ -5,9 +5,35 @@ use std::{
 };
 use tray_icon::{
     Icon, TrayIconBuilder,
-    menu::{ContextMenu, Menu, MenuEvent, MenuItem},
+    menu::{ContextMenu, IconMenuItem, Menu, MenuEvent, PredefinedMenuItem},
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+mod icons;
+
+fn copy_address(windows: &Path, url: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    // The listener URL contains only ASCII and no trailing newline.
+    let mut clip = Command::new(windows.join("System32/clip.exe"))
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .stdin(Stdio::piped())
+        .spawn()?;
+    let mut input = clip
+        .stdin
+        .take()
+        .ok_or_else(|| std::io::Error::other("无法写入剪贴板"))?;
+    let result = input.write_all(url.as_bytes());
+    drop(input);
+    let status = clip.wait()?;
+    result?;
+    if !status.success() {
+        return Err(std::io::Error::other("复制地址失败"));
+    }
+    Ok(())
+}
 
 pub fn run(
     root: &Path,
@@ -18,56 +44,97 @@ pub fn run(
     brand: &std::sync::RwLock<String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::settings_dialog::{edit, report};
+    let windows =
+        std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or("找不到 Windows 目录")?);
+    let explorer = windows.join("explorer.exe");
     let smoke = testing.then_some(root);
-    if let Err(e) = service.start(if testing { 0 } else { config.server.port }) {
+    if let Err(e) = service.start(&config.server, testing) {
         if testing {
             return Err(e);
         }
-        report(&format!(
-            "端口 {} 启动失败：{e}。请在托盘的服务设置中修改端口后重新启动服务。",
-            config.server.port
-        ));
+        report(
+            &config.server.brand,
+            &format!(
+                "端口 {} 启动失败：{e}。请在托盘的服务设置中修改端口后重新启动服务。",
+                config.server.port
+            ),
+        );
     }
-    let status = MenuItem::new("服务状态", false, None);
-    let start_item = MenuItem::new("启动服务", false, None);
-    let stop_item = MenuItem::new("停止服务", false, None);
-    let settings = MenuItem::new("服务设置…", !testing, None);
-    let exit = MenuItem::new("退出 StockFlow", true, None);
-    let code = MenuItem::new("查看本机初始化码", true, None);
-    let menu = Menu::with_items(&[&status, &start_item, &stop_item, &settings, &code, &exit])?;
+    use icons::Glyph::*;
+    let item = |text: &str, glyph: icons::Glyph| -> crate::config::Startup<IconMenuItem> {
+        Ok(IconMenuItem::new(text, !testing, Some(glyph.icon()?), None))
+    };
+    let status = IconMenuItem::new("服务状态", false, None, None);
+    let open = item("打开管理系统", Globe)?;
+    let copy = item("复制局域网地址", Copy)?;
+    let folder = item("打开数据目录", Folder)?;
+    let settings = item("服务设置", Settings)?;
+    let code = item("查看本机初始化码", Key)?;
+    code.set_enabled(true);
+    let toggle = item("启动服务", Play)?;
+    let restart = item("重启服务", Restart)?;
+    let exit = IconMenuItem::new("退出", true, Some(Power.icon()?), None);
+    let menu = Menu::with_items(&[
+        &status,
+        &PredefinedMenuItem::separator(),
+        &open,
+        &copy,
+        &folder,
+        &settings,
+        &code,
+        &PredefinedMenuItem::separator(),
+        &toggle,
+        &restart,
+        &exit,
+    ])?;
     let popup = menu.hpopupmenu();
-    let mut pixels = [0, 103, 217, 255].repeat(32 * 32);
-    for y in [8, 15, 22] {
-        for x in 6..26 {
-            for dy in 0..3 {
-                let offset = ((y + dy) * 32 + x) * 4;
-                pixels[offset..offset + 4].fill(255);
-            }
-        }
-    }
     let tray = TrayIconBuilder::new()
-        .with_tooltip("StockFlow")
-        .with_icon(Icon::from_rgba(pixels, 32, 32)?)
+        .with_tooltip(&config.server.brand)
+        .with_icon(Icon::from_rgba(icons::TRAY_RGBA.to_vec(), 32, 32)?)
         .with_menu(Box::new(menu))
         .build()?;
-    let refresh = |service: &crate::Service<'_>, port: u16| {
-        let label = match &service.running {
-            Some(r) if r.shutdown.is_none() => "正在停止服务…".to_owned(),
-            Some(r) => format!("运行中 · {}", r.url),
-            None => format!("已停止 · 启动端口 {port}"),
+    // Windows renders the default menu entry in bold.
+    unsafe {
+        SetMenuDefaultItem(popup as _, 0, 1);
+    }
+    let refresh = |service: &crate::Service<'_>,
+                   server: &crate::config::Server|
+     -> crate::config::Startup<()> {
+        let (label, glyph, detail) = match &service.running {
+            Some(r) if r.shutdown.is_none() => ("正在停止…", Stop, r.url.clone()),
+            Some(r) => ("服务运行中", Check, r.url.clone()),
+            None => ("服务已停止", Stop, format!("启动端口 {}", server.port)),
         };
-        status.set_text(&label);
-        start_item.set_enabled(!testing && service.running.is_none());
-        stop_item.set_enabled(
-            !testing
-                && service
-                    .running
-                    .as_ref()
-                    .is_some_and(|s| s.shutdown.is_some()),
-        );
-        let _ = tray.set_tooltip(Some(format!("StockFlow · {label}")));
+        let active = service
+            .running
+            .as_ref()
+            .is_some_and(|r| r.shutdown.is_some());
+        // Windows interprets a single ampersand as a menu mnemonic.
+        let menu_brand = server.brand.replace('&', "&&");
+        status.set_text(format!("{menu_brand} {label}"));
+        exit.set_text(format!("退出 {menu_brand}"));
+        status.set_icon(Some(glyph.icon()?));
+        toggle.set_text(if active {
+            "停止服务"
+        } else {
+            "启动服务"
+        });
+        toggle.set_icon(Some(if active { Stop } else { Play }.icon()?));
+        toggle.set_enabled(!testing && (active || service.running.is_none()));
+        restart.set_enabled(!testing && active);
+        open.set_enabled(!testing && active);
+        let lan = service.running.as_ref().and_then(|r| r.lan_url.as_deref());
+        copy.set_enabled(!testing && active && lan.is_some());
+        copy.set_text(match lan {
+            Some(url) => format!("复制局域网地址    {url}"),
+            None if server.lan_ip().is_none() => "局域网未启用（服务设置）".into(),
+            None => "局域网地址不可用".into(),
+        });
+        let _ = tray.set_tooltip(Some(format!("{} {label} · {detail}", server.brand)));
+        Ok(())
     };
-    refresh(service, config.server.port);
+    refresh(service, &config.server)?;
+    let mut restarting = false;
     let start = Instant::now();
     let mut ready = false;
     let mut sent = false;
@@ -98,39 +165,72 @@ pub fn run(
                     .is_some_and(|s| s.shutdown.is_none());
                 let rt = service.rt;
                 let result = rt.block_on(service.finish());
-                refresh(service, config.server.port);
                 if testing {
                     return Err("服务意外停止".into());
                 }
                 if let Err(e) = result {
-                    report(&format!("服务停止：{e}"));
+                    report(&config.server.brand, &format!("服务停止：{e}"));
+                } else if restarting {
+                    if let Err(e) = service.start(&config.server, testing) {
+                        report(&config.server.brand, &format!("重启失败：{e}"));
+                    }
                 } else if !expected {
-                    report("服务意外停止，请重新启动。");
+                    report(&config.server.brand, "服务意外停止，请重新启动。");
                 }
+                restarting = false;
+                refresh(service, &config.server)?;
             }
             let mut quitting = false;
             for event in MenuEvent::receiver().try_iter() {
-                if event.id() == start_item.id() {
-                    if let Err(e) = service.start(config.server.port) {
-                        report(&format!("无法启动端口 {}：{e}", config.server.port));
+                if event.id() == open.id() || event.id() == copy.id() {
+                    if let Some(r) = service.running.as_ref().filter(|r| r.shutdown.is_some()) {
+                        let result = if event.id() == open.id() {
+                            std::process::Command::new(&explorer)
+                                .arg(&r.url)
+                                .spawn()
+                                .map(|_| ())
+                        } else {
+                            let Some(url) = &r.lan_url else { continue };
+                            copy_address(&windows, url)
+                        };
+                        if let Err(e) = result {
+                            report(&config.server.brand, &format!("访问地址操作失败：{e}"));
+                        }
                     }
-                    refresh(service, config.server.port);
-                } else if event.id() == stop_item.id() {
-                    service.request_stop();
-                    refresh(service, config.server.port);
+                } else if event.id() == folder.id() {
+                    if let Err(e) = std::process::Command::new(&explorer)
+                        .arg(root.join("data"))
+                        .spawn()
+                    {
+                        report(&config.server.brand, &format!("打开数据目录失败：{e}"));
+                    }
+                } else if event.id() == toggle.id() || event.id() == restart.id() {
+                    if service.running.is_some() {
+                        restarting = event.id() == restart.id();
+                        service.request_stop();
+                    } else if let Err(e) = service.start(&config.server, testing) {
+                        report(
+                            &config.server.brand,
+                            &format!("无法启动端口 {}：{e}", config.server.port),
+                        );
+                    }
+                    refresh(service, &config.server)?;
                 } else if event.id() == settings.id() {
                     let mut save = || -> crate::config::Startup<()> {
-                        if let Some((port, name)) = edit(&config.server)? {
-                            crate::config::save(root, port, &name)?;
-                            config.server.port = port;
-                            config.server.brand = name.clone();
-                            *brand.write().map_err(|_| "品牌设置不可用")? = name;
-                            refresh(service, port);
+                        if let Some(values) = edit(&config.server)? {
+                            let changed = config.server.port != values.port || config.server.lan_ip() != values.lan;
+                            config.server = crate::config::save(root, values.port, &values.brand, values.lan)?;
+                            *brand.write().map_err(|_| "品牌设置不可用")? = values.brand;
+                            if changed && service.running.as_ref().is_some_and(|r| r.shutdown.is_some()) {
+                                restarting = true;
+                                service.request_stop();
+                            }
+                            refresh(service, &config.server)?;
                         }
                         Ok(())
                     };
                     if let Err(e) = save() {
-                        report(&format!("设置失败：{e}"));
+                        report(&config.server.brand, &format!("设置失败：{e}"));
                     }
                 }
                 if event.id() == code.id() {
@@ -144,7 +244,11 @@ pub fn run(
                     MessageBoxW(
                         null_mut(),
                         message.as_ptr(),
-                        windows_sys::w!("StockFlow · 本机初始化码"),
+                        crate::settings_dialog::wide(&format!(
+                            "{} · 本机初始化码",
+                            config.server.brand
+                        ))
+                        .as_ptr(),
                         MB_OK | MB_ICONINFORMATION,
                     );
                 }

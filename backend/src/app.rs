@@ -41,7 +41,8 @@ async fn fallback(method: Method, uri: Uri) -> Response {
         "/" | "/dashboard" | "/transactions" | "/products" | "/specifications" | "/inventory"
         | "/login" | "/setup" | "/account" | "/settings" | "/users" | "/roles" | "/403"
         | "/index.html" => ("index.html", "text/html; charset=utf-8", "no-cache"),
-        "/icon.svg" => ("icon.svg", "image/svg+xml", "no-cache"),
+        "/jht-logo.png" => ("jht-logo.png", "image/png", "no-cache"),
+        "/jht-icon.png" => ("jht-icon.png", "image/png", "no-cache"),
         _ => {
             let Some(file) = path.strip_prefix("/assets/") else {
                 return StatusCode::NOT_FOUND.into_response();

@@ -14,7 +14,7 @@ mod state;
 mod stock;
 
 use std::{env, fs, time::Duration};
-use tokio::{net::TcpListener, runtime::Runtime, sync::oneshot};
+use tokio::{net::TcpListener, runtime::Runtime, sync::watch};
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let exe = env::current_exe()?;
@@ -99,7 +99,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 struct Running {
     url: String,
-    shutdown: Option<oneshot::Sender<()>>,
+    lan_url: Option<String>,
+    shutdown: Option<watch::Sender<()>>,
     task: tokio::task::JoinHandle<std::io::Result<()>>,
 }
 struct Service<'a> {
@@ -108,31 +109,52 @@ struct Service<'a> {
     running: Option<Running>,
 }
 
+async fn serve(listener: TcpListener, router: axum::Router, mut stop: watch::Receiver<()>) -> std::io::Result<()> {
+    axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())
+        .with_graceful_shutdown(async move { let _ = stop.changed().await; })
+        .await
+}
+
 impl Service<'_> {
-    fn start(&mut self, port: u16) -> config::Startup<()> {
+    fn start(&mut self, server: &config::Server, smoke: bool) -> config::Startup<()> {
+        use std::net::Ipv4Addr;
         if self.running.is_some() {
             return Ok(());
         }
-        let listener = self
-            .rt
-            .block_on(TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)))?;
-        let host = listener.local_addr()?.to_string();
+        let port = if smoke { 0 } else { server.port };
+        let listener = self.rt.block_on(TcpListener::bind((Ipv4Addr::LOCALHOST, port)))?;
+        let port = listener.local_addr()?.port();
+        let host = middleware::authority(Ipv4Addr::LOCALHOST, port);
         let url = format!("http://{host}");
-        let router = (self.make_router)(host);
-        let (shutdown, rx) = oneshot::channel();
+        let mut router = (self.make_router)(host);
+        let mut lan = None;
+        let mut lan_url = None;
+        if !smoke && let Some(ip) = server.lan_ip() {
+            match self.rt.block_on(TcpListener::bind((ip, port))) {
+                Ok(socket) => {
+                    let address = middleware::authority(ip, port);
+                    lan_url = Some(format!("http://{address}"));
+                    router = router.layer(axum::Extension(middleware::LanEnabled));
+                    lan = Some((socket, router.clone().layer(axum::Extension(middleware::LanHost(address)))));
+                }
+                Err(err) => settings_dialog::report(&server.brand, &format!(
+                    "无法监听 {ip}:{port}，当前仅本机可访问。请在服务设置中检查网卡地址并重启服务。\n{err}"
+                )),
+            }
+        }
+        let (shutdown, rx) = watch::channel(());
         let task = self.rt.spawn(async move {
-            axum::serve(
-                listener,
-                router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-            )
-            .with_graceful_shutdown(async {
-                let _ = rx.await;
-            })
-            .await
+            if let Some((socket, remote)) = lan {
+                tokio::try_join!(serve(listener, router, rx.clone()), serve(socket, remote, rx))?;
+                Ok(())
+            } else {
+                serve(listener, router, rx).await
+            }
         });
         println!("{url}");
         self.running = Some(Running {
             url,
+            lan_url,
             shutdown: Some(shutdown),
             task,
         });
@@ -167,7 +189,7 @@ fn main() -> std::process::ExitCode {
         if !env::args_os().nth(1).is_some_and(|v| v == "--smoke") {
             use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
             let message: Vec<u16> =
-                format!("StockFlow 无法启动或已停止。\n{err}\n请检查数据目录、配置及端口。")
+                format!("仓库管理平台无法启动或已停止。\n{err}\n请检查数据目录、配置及端口。")
                     .encode_utf16()
                     .chain([0])
                     .collect();
@@ -176,7 +198,7 @@ fn main() -> std::process::ExitCode {
                 MessageBoxW(
                     std::ptr::null_mut(),
                     message.as_ptr(),
-                    windows_sys::w!("StockFlow"),
+                    windows_sys::w!("仓库管理平台"),
                     MB_OK | MB_ICONERROR,
                 );
             }

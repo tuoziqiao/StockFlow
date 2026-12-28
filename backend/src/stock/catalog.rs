@@ -324,7 +324,11 @@ async fn batch_service(app: &App, h: &HeaderMap, product: i64, batch: Batch) -> 
             .fetch_optional(&mut *tx)
             .await?;
         if matches.is_none() {
-            return Err(ApiError(StatusCode::CONFLICT, "SKU_CHANGED", "产品规格已变更，请刷新后重新选择"));
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "SKU_CHANGED",
+                "产品规格已变更，请刷新后重新选择",
+            ));
         }
         let status = Sku {
             specification: None,

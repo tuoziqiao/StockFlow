@@ -2,7 +2,7 @@
 
 右键单击 Windows 托盘中的 StockFlow 图标，可查看服务状态和当前地址。选择「停止服务」会保留托盘，选择「启动服务」可重新提供网页访问。「退出 StockFlow」会同时关闭服务和托盘。
 
-在「服务设置」中修改启动端口（默认 8080）和网页品牌名（默认 StockFlow）。保存后刷新网页即可看到新名称。更改端口后先停止服务，再启动服务，按托盘显示的新地址访问。端口被占用时可直接在托盘修改后重试。设置保存在 EXE 同目录的 `config.toml`，保存会重新格式化文件并移除注释。
+在「服务设置」中修改启动端口（默认 8080）和网页品牌名（默认仓库管理平台）。保存后刷新网页即可看到新名称。更改端口后先停止服务，再启动服务，按托盘显示的新地址访问。端口被占用时可直接在托盘修改后重试。设置保存在 EXE 同目录的 `config.toml`，保存会重新格式化文件并移除注释。
 
 StockFlow 使用 React、TypeScript、Vite、HeroUI、Tailwind CSS 和 TanStack Table 构建前端，Rust、Axum、Tokio 和 SQLx SQLite 提供本机服务。Release 构建将前端资源和数据库迁移嵌入 Windows x64 EXE。
 
@@ -19,7 +19,7 @@ StockFlow 使用 React、TypeScript、Vite、HeroUI、Tailwind CSS 和 TanStack 
 
 ## 开发环境
 
-使用 Windows x64 和 PowerShell 7。以下命令均从项目根目录执行，新开的终端也要先进入该目录。
+使用 Windows x64。以下命令均从项目根目录执行，新开的终端也要先进入该目录。运行 `build.cmd` 时，若 `PATH` 中找不到 PowerShell 7，脚本会使用 Windows 自带的 PowerShell 5.1。
 
 ```powershell
 Set-Location -LiteralPath 'C:\MyProj.Demo\小型仓库管理系统'
@@ -113,7 +113,7 @@ cargo build --manifest-path backend/Cargo.toml --locked
 
 ## 一键打包
 
-先退出正在运行的 StockFlow，并停止 Vite，避免 Windows 文件占用。使用 PowerShell 7 在项目根目录执行。
+先退出正在运行的 StockFlow，并停止 Vite，避免 Windows 文件占用。在项目根目录执行。
 
 ```powershell
 .\build.cmd
